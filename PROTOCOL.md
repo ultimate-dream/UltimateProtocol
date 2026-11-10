@@ -1,0 +1,321 @@
+# uohd: Sub-Tile Grid and Wire Protocol
+
+This document specifies the uohd fine-positioning grid and every packet field uohd adds to the UO protocol. It's implemented identically in the client (ClassicUO, `client/`), ServUO (`server/`) and ModernUO (`serverv2/`). All multi-byte fields are big-endian, as in standard UO packets.
+
+It replaces the earlier 16×16 grid, whose steps were 22/16 = 1.375 screen pixels. Rounding those to whole pixels made movement stutter in a 1-1-2 pixel pattern, uneven on either side of the tile centre, and with a different rhythm across tile seams.
+
+## 1. The grid
+
+A tile is 22 fine units on each axis. A position is the tile (`X`, `Y`) plus a signed sub-position (`subX`, `subY`):
+
+- **Range:** `-11 ≤ sub ≤ +10`. `0` is the tile centre; `-11` is the tile's west (x) or north (y) edge.
+- **Canonical seams:** `+11` isn't valid, because that point is `-11` of the next tile. Every point has exactly one encoding.
+- **Absolute fine coordinate:** `tile × 22 + sub`. To split it back: `tile = floor((abs + 11) / 22)`, `sub = abs − tile × 22`.
+- **Screen offset from the tile centre, in exact whole pixels:**
+
+  ```
+  dx = subX − subY
+  dy = subX + subY
+  ```
+
+  One unit along a map axis is exactly (±1, +1) px. A full tile is (±22, +22), matching UO's 44×44 tile diamond. A mobile's drawn position is therefore always on a whole pixel. Mid-step interpolation rounds to the nearest pixel (`floor(v + 0.5)`), never truncates.
+- **Constants:**
+
+  | Constant | Value | Notes |
+  | :--- | :--- | :--- |
+  | Units per tile | 22 | Servers: `Mobile.FineUnitsPerTile`; client: `Constants.FINE_UNITS_PER_TILE` |
+  | Range | `FineMin = −11`, `FineMax = +10` | |
+  | Centre | `FineCenter = 0` | |
+  | Manual step | 6 | `FineStepDefault` / `FINE_STEP` |
+  | Precise (Alt) step | 2 | `FINE_STEP_PRECISE` |
+  | NPC step | 6 | |
+  | Minimum NPC wander | 3 | |
+
+  Steps are even so a diagonal's half step on its minor axis is a whole number.
+
+Mobiles and world items both carry a sub-position. Items default to the tile centre; a dropped item takes the drop request's sub-position. Teleports and `MoveToWorld` reset mobiles to the centre.
+
+## 2. Directions
+
+- **Facing:** `fineFacing` is `0..15`, clockwise from **north**, where north (map −Y) is **screen up-right**.
+  - East is screen down-right, south screen down-left, west screen up-left.
+  - Screen bottom is SE, legacy direction 3 ("Down"), which is fine facing 6.
+- **Legacy direction:** `direction = fineFacing >> 1`. An odd facing sits between two legacy directions and maps to the counter-clockwise one. If game code changes `Direction` without a fine move, `FineFacing` falls back to `Direction × 2`, so the two never disagree.
+- **Art direction:** a 16-direction sprite or 3D pose is `dir16 = (fineFacing − 6) & 15`, so dir16 0 faces screen bottom and dir16 counts clockwise on screen.
+- **3D turntable angle:** `−dir16 × 22.5°` (SKELETAL_RENDERER.md).
+- **Classic 8-direction art:** uses `direction` with ClassicUO's existing `GetAnimDirection` mirroring.
+- **Running:** the legacy `Direction.Running` bit (0x80) still carries it.
+
+## 3. Steps
+
+A move request names a 16-way direction `d` and a step size `s` in fine units (1..22; 22 is a full tile). With `(ax, ay)` the unit delta of legacy direction `d >> 1` and `(bx, by)` that of the next legacy direction clockwise:
+
+```
+even d:  (dx, dy) = (ax × s, ay × s)
+odd d:   (dx, dy) = ((ax + bx) × s / 2, (ay + by) × s / 2)     (integer division, truncating)
+```
+
+The new sub-position is `sub + d` per axis.
+- **Entering the next tile:** if the result is below −11 or above +10, the step enters the next tile on that axis, and `sub` wraps by ±22. A diagonal step crosses at most one tile edge per axis, so the tile step itself may be cardinal.
+- **Footprints:** every step, whether or not it changes tile, is swept against footprints at each fine point it passes (section 6). A step that changes tile is also subject to the normal tile movement rules.
+- **Timing:** a step costs the normal tile move delay × `s / 22`.
+- **Turning:** a request whose direction differs from the current fine facing only turns, as in classic UO.
+
+Client prediction and the servers use these exact formulas.
+
+## 4. Client → server packets
+
+### 0x02 Move request: 9 bytes (standard 7 + 2)
+
+| Offset | Type | Field |
+| :--- | :--- | :--- |
+| 0 | byte | `0x02` |
+| 1 | byte | Legacy direction (`fineDir >> 1`), bit 0x80 = running |
+| 2 | byte | Sequence |
+| 3–6 | uint32 | Fast-walk key |
+| 7 | byte | **Step size**: fine units, 1..22 |
+| 8 | byte | **Fine direction**: 0..15 |
+
+### 0x08 Drop item (6017+): 17 bytes (standard 15 + 2)
+
+| Offset | Type | Field |
+| :--- | :--- | :--- |
+| 0 | byte | `0x08` |
+| 1–4 | uint32 | Item serial |
+| 5–6, 7–8 | uint16 | X, Y |
+| 9 | sbyte | Z |
+| 10 | byte | Container grid index |
+| 11–14 | uint32 | Container serial (`0xFFFFFFFF` = ground) |
+| 15 | sbyte | **subX**, −11..+10 (ground drops) |
+| 16 | sbyte | **subY** |
+
+### 0x22 Resync request: 3 bytes (unchanged)
+
+The client's request stays the classic 3 bytes. Only the server's 0x22 changes.
+
+## 5. Server → client packets
+
+### 0x20 Player update: 22 bytes (standard 19 + 3)
+Standard layout through Z (offset 18), then:
+
+| Offset | Type | Field |
+| :--- | :--- | :--- |
+| 19 | sbyte | **subX** |
+| 20 | sbyte | **subY** |
+| 21 | byte | **fineFacing** |
+
+### 0x21 Move reject: 11 bytes (standard 8 + 3)
+
+| Offset | Type | Field |
+| :--- | :--- | :--- |
+| 0 | byte | `0x21` |
+| 1 | byte | Sequence |
+| 2–3, 4–5 | uint16 | X, Y |
+| 6 | byte | Direction |
+| 7 | sbyte | Z |
+| 8 | sbyte | **subX** |
+| 9 | sbyte | **subY** |
+| 10 | byte | **fineFacing** |
+
+### 0x22 Move acknowledge: 5 bytes (standard 3 + 2)
+
+| Offset | Type | Field |
+| :--- | :--- | :--- |
+| 0 | byte | `0x22` |
+| 1 | byte | Sequence |
+| 2 | byte | Notoriety |
+| 3 | sbyte | **subX** after the step (authoritative) |
+| 4 | sbyte | **subY** |
+
+If the authoritative sub-position differs from the client's prediction for that sequence, the client treats the step as rejected and resyncs.
+
+### 0x77 Mobile moving: 20 bytes (standard 17 + 3)
+Standard layout through notoriety (offset 16), then **subX** (17), **subY** (18) and **fineFacing** (19).
+
+### 0x78 Mobile incoming: variable (+3)
+After the standard fixed header (through notoriety), and before the equipment list: **subX**, **subY**, **fineFacing**.
+
+### 0xF3 World object (High Seas form): 31 bytes (standard 26 + 5)
+Standard 26 bytes, then:
+
+| Offset | Type | Field |
+| :--- | :--- | :--- |
+| 26 | sbyte | **subX** |
+| 27 | sbyte | **subY** |
+| 28–29 | uint16 | **Model ID** (0 = draw from art; 1 cube, 2 sphere, 3 barrel) |
+| 30 | byte | **Fine facing** (`0xFF` = none) |
+
+The extension applies only to standalone 0xF3. The 0xF3 entries inside 0xF7 bundles keep the standard 26 bytes.
+
+### 0xFE Physics body state (uohd): 35 bytes
+
+| Offset | Type | Field |
+| :--- | :--- | :--- |
+| 0 | byte | `0xFE` |
+| 1–4 | uint32 | Item serial |
+| 5–28 | int32 × 6 | X, Y, Z, VX, VY, VZ in physics units (velocities per 50 ms tick) |
+| 29 | byte | Flags: 1 grounded, 2 asleep, 4 upright |
+| 30 | byte | Shape: 0 sphere, 1 box, 2 barrel |
+| 31–32 | uint16 | Yaw (65536 = one turn) |
+| 33–34 | int16 | Yaw rate per tick |
+
+Physics units are fixed-point tiles with **One = 90112 per tile** (22 × 4096), so a fine unit is exactly 4096 and a body's sub-position is `floor(offset / 4096)`. Positions are relative to tile centres (`tile × One`). Sines use their own scale, `TrigOne = 65536` (`shared/physics/SpherePhysics.cs`).
+
+### Light sources: sent from further away
+
+An item whose tile data has the light-source flag is sent from 6 tiles beyond the
+update range, and the client keeps it until it is that far beyond its view range
+(`Constants.LIGHT_RANGE_MARGIN`). Its light reaches the screen before the lamp
+itself does, so lights don't pop in at the edge. The packets are unchanged; only
+the ranges differ.
+
+- ModernUO: the update range is 18, so lights go out to 24, the range it already
+  searches when a mobile moves.
+- ServUO: the client sets its update range (up to 24), so lights go out to that
+  plus 6, up to 30. Item updates search each item's own `GetMaxUpdateRange()`.
+
+## 6. Shapes and footprints
+
+The shape file describes each piece of art (SHAPES.md); this section is the part the protocol depends on, its footprints. Impassable items whose base doesn't fill their tile (walls, posts, trees, statues) list the fine cells they stand on. `shared/shapes/shapes.jsonl` is generated from the art by `task shapes`; `shared/shapes/shapes.overrides.jsonl` holds hand fixes. `task shared:sync` ships both to all three codebases.
+
+- **Format:** JSON Lines with `//` and `/* */` comments, one record per item (a record may span lines). `Shapes.cs` reads it with its own small JSON reader, the same way in all three codebases.
+  - `id` (`"0x00C8"`), and informational `name`, `rule` (`extruded` or `edge`) and `kind`.
+  - `volumes`: each has `for` (any of `collide`, `light`, `sort`; all three when absent) and its cells, either `cells` (22 hex rows, subY −11..+10 north to south, bit `subX + 11` blocked) `box` (`[x0, y0, x1, y1]`, signed sub-positions, inclusive) or `circle` (`[x, y, r]`: the cells within radius `r` of sub-position `(x, y)`, `d² ≤ r(r + 1)` as a body's disc). The generator gives trees, stumps, lamp and sign posts, barrels, kegs, pillars and columns a `collide` circle where their art meets the ground, so bodies slip around them; their `light` and `sort` volumes keep the cells. Volumes for one purpose add up; an empty one (`"cells": []`) means the item doesn't count for that purpose. An optional `z` (`[low, high]`, relative to the item) is reserved; tiledata's height applies.
+  - `seat`: where a sitter may be: within `width` cells of `path` (a polyline of signed sub-positions; one point for a chair), `z` above the item, facing one of `facings` (fine facings). Read and clamped by `Shapes.Seat`; not yet used by movement.
+  - **Overrides** are read after the generated file and replace only the purposes (and seat) they give; `"drop": true` removes an item, which then fills its tile again.
+- **Purposes:** movement on both sides uses `collide`, the client's sub-tile lighting `light`, and draw order `sort`. An item with no footprint for a purpose fills its whole tile for it.
+- **Rules** (`Shapes.cs`):
+  - **Body:** a mobile's body is a disc of fine cells around its position. A cell at distance `d` from the body's cell is inside when `d² ≤ r(r + 1)`, so radius 1 is a 3×3 square.
+    - **Players:** radius 6 on foot, 8 mounted (`Shapes.BodyRadius`, `MountedBodyRadius`; the servers' `Mobile.FineBodyRadius`). The client predicts its own steps with the same radius, mounted when the player has a mount-layer item.
+    - **Creatures:** an AI tile move (pathing, pursuit) uses radius 0 (`TileMoveRadius`), a point, as the classic tile rules do, so creatures can still pass a wall corner diagonally where those rules allow. Idle wander drifts use the full radius.
+  - **Overlap:** a body's overlap at a point is the number of obstacle cells inside its disc, on its tile and on each neighbouring tile the disc reaches. It counts impassable items that overlap the body vertically:
+    - an item with a collision footprint counts its footprint cells;
+    - an item without one, on a neighbouring tile, counts that whole tile's cells;
+    - an item without one on the body's own tile counts 0, because tile movement rules have already allowed the body there.
+  - **Sweep:** a step of `(dx, dy)` fine units is checked at every point it passes, not just where it lands, so it can't skip a footprint thinner than the step or leave a tile through a wall standing on it. With `n = max(|dx|, |dy|)`, point `k` (1..n) is the start plus `(dx × k / n, dy × k / n)` (integer division, truncating) in absolute fine coordinates, split back into tile and sub-position (section 1). Points on either side of a tile seam are checked against their own tile.
+  - **Escape:** each point's overlap must be 0, or strictly less than the overlap at the step's start. A body already inside a footprint (after a teleport, say) may only work its way out, never deeper or sideways through it.
+  - **Tile steps:** on the tile a step enters, impassable items with a footprint don't block the classic tile check; the sweep has checked them, with the body's radius.
+  - **Draw order:** a body is drawn behind an item on its own tile when any of the item's sort footprint cells is nearer the viewer (larger `x + y`, screen depth) within the body's screen columns (`|(x − y) − (subX − subY)| ≤ 7`). So a south-edge wall hides a body north of it, a north- or west-edge wall doesn't hide a body at the tile centre, and a post hides a body only from directly behind.
+  - **Pathfinding:** NPC route planning uses whole tiles.
+
+## 7. Saves
+
+Items store their sub-position as two sbytes: ServUO `Item` version 16, ModernUO `Item` version 13. Older saves held a packed 16-grid byte, which is converted on load by `sub = clamp(round((v − 8) × 22 / 16), −11, +10)`, centre to centre. Mobiles don't persist a sub-position.
+
+## 8. Client-side only (no wire fields)
+
+- **Art system:** which art draws a mobile (3D model, 16-direction sprite or classic sprite) is decided per mobile on the client, from the same position and facing. The options are under Options → Video → Character Art.
+- **Sub-tile movement option:** Options → General (and UOHD) → "Sub-tile movement", profile `SubTileMovement`, default on. Off, the player's own steps are classic: 8 directions, 22 units, tile centre to tile centre (`PlayerMobile.ClassicStep`). From off centre it takes one or two ordinary fine steps back onto a centre, so the servers see only legal section 3 steps. Other mobiles still move on the fine grid.
+- **Locomotion:** walk and run poses are phase-locked to Euclidean distance on this grid. Each clip's measured stride (in metres) is converted to tiles at 0.713 m per tile, and the poses are retimed for constant planted-foot speed (SKELETAL_RENDERER.md §5.4).
+
+## 9. Not adopted from the earlier proposal
+
+- **32-way directions.** Movement stays 16-way to match the art; a 32-way facing for 3D turning can come later as a facing-only field.
+- **Packing sub-position, run and direction into one `uint16`.** Separate signed bytes are clearer, and run stays in the legacy direction byte.
+- **A speed field on 0x77.** Remote mobiles are interpolated from their steps.
+- **An extended 0x6E** (blend times, upper-body overrides). The renderers don't support them yet; it would be a separate proposal.
+- **Its direction table.** It placed north at screen up-left and screen bottom at SW (90° off), which would have turned every 16-direction sprite and 3D model the wrong way.
+
+## 10. Seeded physics fireworks (`0xBF`, subcommand `0x78`, version 2)
+
+`WandOfPhysicsAndLighting` is an administrator-only constructible item on both servers, with unlimited uses, no loot/crafting entry and no damage. Double-click it in your pack or hand and target ground, art or an object within 12 tiles. There is a 600 ms use interval and a limit of 16 simultaneous flights. The shell uses the shared shapes' collision footprints, land, static and multi floors/ceilings, and dynamic items. Indoor launches lower the apex and shorten flight time. A shell has a 50% explosion roll per collision tick, with an eight-second safety fuse. The explosion emits a brief large light and exactly 25 physical sparks; each spark independently samples a lifetime from a truncated power-law density proportional to `t^-2`, between 0.5 and 5 seconds (quantized to 50 ms ticks). On expiry it burns out with 25% probability or becomes a stationary, same-colour small light explosion with 75% probability. These secondary flashes last 200 ms, light a two-tile radius (the main flash reaches about five tiles), and produce no further sparks. All lifetimes and expiry rolls consume the shared seeded stream.
+
+The server chooses one seed when launching. `FireworkBurst` in the canonical `shared/physics/SpherePhysics.cs` owns the xorshift32 stream, palette, bounce rolls, spark velocities, colours and lifetimes. The shared fixed-tick solver advances each body at 50 ms, sweeping at fine-cell intervals against collision footprints and reflecting at walls, ground and ceilings. Client sprites and their coloured lights interpolate the same simulation. These are local transient effects, not world items or per-particle `0xFE` updates.
+
+Authored roofs and flat roof/floor skins use shared finite geometry for projectile sweeps, including sloped tops, undersides and eaves extending beyond their owner tile. The search margin comes from their actual authored bounds. Attached wall tops and roof undersides share invisible joint solids, so a rocket cannot enter a building through a gap introduced by the classic art anchors. The same geometry receives and blocks light; genuinely detached roofs remain open. Other statics and roofs without detailed profiles retain their existing footprint and tile-height collision rules. This changes local collision geometry, not the seeded-firework wire format.
+
+Server → client messages use the ordinary variable-length `0xBF` header, uint16 subcommand `0x0078`, then:
+
+| Field | Type |
+| --- | --- |
+| Version | byte, `2` |
+| Mode | byte: `0` launch/checkpoint, `1` requested correction |
+| Flight ID | uint32 |
+| Launch seed | uint32 |
+| Elapsed simulation ticks | uint32 |
+| State checksum | uint32, FNV-1a over tick, RNG state, palette and live particle state |
+| Launch X, Y, Z, VX, VY, VZ | int32 × 6, physics units as in `0xFE` |
+
+Mode 0 is **47 bytes including the packet header**. It is sent at launch, once per second and on completion. Late observers replay the original launch to its current tick. Existing observers compare the saved checksum at that tick (including when local prediction is ahead). Normal packets contain no bounce decisions or spark outcomes.
+
+A checksum mismatch is logged on the client and requests a correction: client → server `0xBF`, length **9**, subcommand `0x0078`, uint32 flight ID. Only observers of that flight on the same map can request it, at most once per ten ticks. Completed flights remain available for corrections for one second.
+
+Mode 1 appends uint32 current RNG state, uint32 palette index and 27 fixed particle slots (shell, flash, 25 sparks). Each slot is uint32 remaining lifetime, uint32 hue, byte shape (`3` shell, `4` spark, `5` main flash, `6` spark flash), then int32 × 6 position/velocity. A spark flash reuses its original spark slot. It is **946 bytes total**. The client replaces its state at that tick and resumes deterministic prediction. No seed is derived from a local clock, runtime `Random`, rendering frequency or particle creation order. Version 2 changes the seeded simulation and requires matching client/server builds. Its maximum age is 264 ticks (13.2 seconds), including the shell fuse, longest spark lifetime and final flash.
+
+Offline visual fixtures: `scripts/shots/fireworks.json`, using per-shot `firework_seed`, `firework_target: [x,y,z]` and `firework_tick` (`-1` freezes three ticks into the explosion; other negative values select the number of ticks since the explosion). Run it with the screenshot harness's `UOHD_SHOTS`/`UOHD_SHOTS_OUT` environment variables. Existing baseline shots are retained unchanged.
+
+## 11. Enclosure room boxes (`0xBF`, subcommand `0x79`, version 2)
+
+This is a topology-only extension. Geometry is computed locally by the shared
+column builder from identical inputs. Version 1's geometry-bearing chunk format
+is unsupported. No fields are appended to classic mobile/item packets, and no
+lighting, visibility, movement or physics consumer is enabled.
+
+Each message has the ordinary variable-length `0xBF` header (byte ID, uint16
+length, uint16 subcommand `0x0079`), followed by byte version `2` and byte operation.
+All multi-byte values are big-endian.
+
+| Operation | Direction | Remaining payload |
+| --- | --- | --- |
+| 0 Subscribe | client → server | uint64 verified map archive content ID |
+| 1 Room table fragment | server → client | envelope below, then compressed table bytes |
+| 2 Accept/reset | server → client | uint64 accepted content ID |
+| 3 Unavailable/mismatch | server → client | uint64 server content ID, zero if absent |
+| 4 Boat room definition fragment | server → client | same envelope; map field is owner serial, coordinates are hull-local |
+| 5 Boat placement | server → client | placement fields below |
+
+Control messages are exactly 15 bytes including the UO header. The client and
+server verify their actual local map/static/index/tiledata files, diff files,
+shape files and compiled shared-code identity against the contract embedded in `topology.uoma` before
+accepting a subscription. Mismatches leave enclosure queries unavailable. The
+content ID hashes deterministic topology and input provenance; timing/memory
+measurements do not affect it. Map changes and disconnect clear session state.
+
+After version/operation, a table fragment contains int32 map, int32 anchor X/Y,
+uint32 revision, int32 complete encoded length, int32 offset, uint32 FNV-1a of the
+complete encoded table, then up to 60,000 bytes. The envelope is 30 bytes including
+version/operation; a full packet is 60,035 bytes. The anchor identifies a whole
+room table, **not a 16×16 chunk**. Spatial indexes reference the same table from
+all intersecting chunks without duplicating its room records.
+
+Assemblies are ordered, contiguous, checksummed, bounded to four pending tables
+and 16 MiB each. Packed and expanded table sizes are bounded. Inner map/key/revision
+must match the envelope. Partial or older revisions never replace accepted data.
+Revision exhaustion requires a new session instead of wraparound.
+
+Table format: magic `UORB` (`0x554F5242`), byte format version 2, int32 expanded
+length, uint32 expanded-data FNV-1a checksum, then a DEFLATE stream. Expanded fields:
+
+- int32 map, int32 anchor X/Y, uint32 revision, byte dynamic flag;
+- int32 coverage-box count and XY boxes for atomic replacement coverage;
+- int32 room-record count; each record has uint16 local volume, uint16 local wing,
+  byte type, byte boundary uncertainty, int32 box count, then its boxes.
+
+A box begins with byte fine-offset flag and four signed int16 tile offsets from
+the table anchor (`x0,y0,x1,y1`, exclusive maximum). When flagged, four unsigned
+bytes 0..21 add fine-cell offsets to those bounds. Room boxes then have int16 floor
+and cap; coverage boxes have no Z fields. An ordinary room box is 13 bytes before
+compression; a fine exception is 17. Types, bounds, counts and height ranges are
+validated. Only capped room air with at least 16 Z clearance is stored. Ten-unit light
+ceilings remain locally calculable without a room record. **No land,
+intervals, roof records, barriers, sky distances or 64-bit membership IDs are sent.**
+
+Lookup first confirms local air and its floor/cap, then assigns the box's room.
+This prevents solid wall cells or roofless air in a boundary tile from becoming
+room air. Exact fine exceptions distinguish two rooms on one tile. Room/wing
+stamp identities are derived locally from table scope and 16-bit indices.
+
+A fixed-multi change sends its completed affected room table, including connected
+static topology when necessary. Higher revision coverage supersedes older labels;
+a table with coverage but no rooms removes those labels. Static-only tables and matching baseline decoration/generated doors need
+no traffic. Each map ships as one indexed `topology.uoma` file; rebuild indexes
+and closed-door anchors in `rebuild.uori` stay server-only. Observers receive relevant tables through update range plus six tiles.
+
+Boat placement fields after version/operation are uint32 owner, uint32 placement
+revision, int32 map/X/Y/Z, uint32 definition revision, int32 definition count (1).
+Total length is 39 bytes. Map -1 removes the placement/definition. A placement is
+accepted only after its room-box definition arrives. Hull geometry is computed
+locally; ordinary motion sends placements only and does not reflood world rooms.
+
+See [the implementation guide](shared/enclosures/README.md) for commands and
+remaining performance/asset-review limits.
