@@ -319,3 +319,23 @@ locally; ordinary motion sends placements only and does not reflood world rooms.
 
 See [the implementation guide](shared/enclosures/README.md) for commands and
 remaining performance/asset-review limits.
+
+### Bed pose (`0xBF`, subcommand `0x007A`, version 1)
+
+A 3D-enabled client requests a visual lying pose; the server retains authority over
+position and collision. All multibyte values are big-endian. The payload starts
+with a version byte (`1`) and an operation byte. A lie request (operation `1`)
+contains item serial (32 bits, zero for map or multi statics), graphic, X and Y
+(16 bits each), and signed Z, sub-X and sub-Y (one byte each). A clear request
+(operation `0`) has no further fields. Sending the lie request asserts the
+character's 3D option is enabled; switching it off sends a clear request.
+
+The server validates the actual target, fine-position reach, line of sight and
+mobile state. A set notification (operation `2`) contains the mobile serial
+(32 bits), followed by the same target fields as a lie request. A clear
+notification (operation `3`) contains only the mobile serial. Notifications
+are sent to visible observers, including when a lying mobile first enters
+view; observers retain the target until its art loads and display the pose only
+when their own 3D option is enabled. The server clears poses when movement or
+other state changes invalidate them. The packet does not alter a mobile's
+world position or collision.
