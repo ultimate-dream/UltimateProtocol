@@ -116,7 +116,7 @@ A static's art is drawn with its bottom centre on the tile's front (south) corne
 | Part | Reader | Rules |
 |---|---|---|
 | `collide` | Movement on the client (`Pathfinder`, `PlayerMobile`) and both servers (`Movement`, `Mobile`) | PROTOCOL.md §6: body discs, overlap, sweep, escape, tile steps. **Protocol-relevant:** client and servers must agree. |
-| `light` | The client's sub-tile lighting (`Lighting25D`) | LIGHTING.md: which cells are wall columns, what blocks light. |
+| `light` | The client's 3D lighting occupancy grid, for art without a model | LIGHTING_3D.md: what blocks light. |
 | `sort` | The client's draw order (`Shapes.IsBehind`, `View`) | PROTOCOL.md §6, draw order. |
 | `seat` | Not yet used by movement | — |
 | `structure` | Shared enclosure calculation through `ShapeAdapter`; client lighting (§6) | Structural intervals, aperture spans and emitter facing. Does not replace movement footprints. |
