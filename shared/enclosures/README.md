@@ -44,6 +44,72 @@ footprint sharing a continuous floor/roof ceiling with a neighboring room does
 not grant permission to reveal that room. Fine-cell coverage distinguishes a
 sliver of overhang from a broad covered hall.
 
+### Rooms, porches and doorways
+
+`VolumeBuilder` calls covered air a porch (`ArcadeOrPorch`) only when its base storey
+walks out to exterior sky through a side with no wall. The rules, each with the building
+that showed the need for it:
+
+- **Exterior sky spreads by knee-height steps** (`ExteriorStepUp`). With a looser limit,
+  "exterior" climbed a sloping eave cell by cell, ran along the wall tops and dropped
+  into a slit between a wall and its roof inside the Britain tavern
+  (1607–1631, 1575–1591), so the whole hall became a porch.
+- **Slivers don't join spaces.** A node is pinched when none of its cells has open air
+  at its height `PassageClearance` (3) fine cells all round, in its own tile or the next
+  ones. Pinched nodes don't spread ownership or exterior access. Typical slivers: the
+  gaps between a wall's model and its tile's edge, or between a railing's pickets.
+- **Rooms start from walkable air.** A room is seeded only by air with a supported floor
+  (land or a walking surface) that is not a sliver. Other covered air (a sliver, air over
+  a wall top or a block, a ledge under an eave beam) joins the room whose air it
+  touches; air that touches none belongs to no room. Before this, the slits in the inn's
+  walls (1491–1507, 1601–1625) were hundreds of one-tile rooms across the map, and
+  peeling, which keeps a wall that holds another room's air, left those wall pieces
+  standing.
+- **A room has space for a body under a ceiling.** At least one walkable cell needs a
+  square of covered air `ShelterClearance` (4) fine cells all round it, under a ceiling:
+  a floor or a roof (a slab whose height range holds the cap), or the land over a cellar
+  or cave. Without one, the space is an eave strip along a wall (the street under the
+  inn's overhang at 1494–1497, 1601), a niche, or the street under a wall top that
+  overhangs it (hundreds of one-tile "rooms" along Britain's city wall, e.g. 1320,1571),
+  and is no room: it stays outdoors, or unlabeled covered air. Nor is a space with less
+  than `MinRoomTiles` (2) tiles of walkable floor under a ceiling: the street under the
+  plank wall-walk that juts over Trinsic's walls (1922, 2744–2760), or a void in a wall's
+  base under its walkway (a small enclosed space onto which a door opens, a closet, is
+  still a room). As rooms they made peeling lift a strip of the wall-walk as
+  the player passed.
+- **Doorways don't open a room.** A threshold is air in an opening (an arch, a window),
+  or air in a tile that holds a door or arch frame. It is also a tile with no wall at
+  walking height between two walls of one wall line (door or arch frames on either
+  side), at most `DoorwayTiles` (3) apart.
+  - Exterior access never passes through a threshold, and a threshold next to the sky
+    doesn't seed a porch.
+  - Porch air and the sheltered air behind a threshold are separate volumes. A hall with
+    a doorless archway onto a covered walk is a room, with the walk a porch outside it:
+    the guildhall at 1575–1599, 1583–1600, and the tavern at 1488–1501, 1676–1700.
+  - Without a threshold between them they stay one volume: a gallery open to the sky
+    over a closed orchestra is one atrium.
+- **The base storey is a band:** floors within a knee step of the lowest. A railing's
+  foot on a stone base at 18 is not a storey below a porch at 20 (the inn,
+  1492–1498, 1621–1625).
+- **Cellars under land.** Land is solid ground down to the world's bottom, except over a
+  supporting floor at least a room's height below the land in the same tile. There the
+  land is a one-unit slab (`LandSlab`), and the cellar below it is air: the tavern's
+  cellar at −20, caves under mountains.
+
+`scripts/enclosures/cases.json` holds manually annotated points in real buildings. It
+covers basements, courtyards, porches, arcades, an atrium, split levels, platform huts,
+large and small buildings, and buildings close together. Each point records what a
+player would call it, and which points must or must not share a room. `task
+enclosures:cases` checks the baked archive against it, through `RoomStore.Locate` as
+the client does.
+
+The cases came from real buildings. `survey` shows the bake's answer over an area as
+text, and `scripts/enclosures/survey_map.py` draws it as a PNG. `rooms` lists rooms by
+type, for finding candidates (`Enclosures.dll` with no arguments prints usage). A case
+marked `known_bad` records an open defect. One does today: a doorless corner doorway
+between the ends of two perpendicular walls is not yet a threshold, so the small
+Nujel'm tower at 3696–3703, 1176–1183 reads as a porch.
+
 The server needs the whole building to determine topology. `VolumeBuilder` labels
 capped air, and `RoomTopology` converts that membership into room records:
 
