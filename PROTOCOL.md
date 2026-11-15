@@ -161,18 +161,25 @@ The extension applies only to standalone 0xF3. The 0xF3 entries inside 0xF7 bund
 
 Physics units are fixed-point tiles with **One = 90112 per tile** (22 × 4096), so a fine unit is exactly 4096 and a body's sub-position is `floor(offset / 4096)`. Positions are relative to tile centres (`tile × One`). Sines use their own scale, `TrigOne = 65536` (`shared/physics/SpherePhysics.cs`).
 
-### Light sources: sent from further away
+### Items and light sources: sent from further away
 
-An item whose tile data has the light-source flag is sent from 6 tiles beyond the
-update range, and the client keeps it until it is that far beyond its view range
-(`Constants.LIGHT_RANGE_MARGIN`). Its light reaches the screen before the lamp
-itself does, so lights don't pop in at the edge. The packets are unchanged; only
-the ranges differ.
+Items on the ground (doors, signs, lamp posts, furniture, multis) are sent from
+32 tiles, further than mobiles (the update range, 18 to 24). A large window, a
+zoomed-out view or the 3D camera shows well past 24 tiles, and doors popped in
+on screen. An item whose tile data has the light-source flag goes out 6 tiles
+further still (38), so its light reaches the screen before the lamp itself
+does. The client keeps an item until it is that far away (`Constants.ITEM_VIEW_RANGE`,
+`Constants.LIGHT_RANGE_MARGIN`; at least its view range). Mobiles keep the
+update range. The packets are unchanged; only the ranges differ.
 
-- ModernUO: the update range is 18, so lights go out to 24, the range it already
-  searches when a mobile moves.
-- ServUO: the client sets its update range (up to 24), so lights go out to that
-  plus 6, up to 30. Item updates search each item's own `GetMaxUpdateRange()`.
+- ModernUO: `Core.ItemUpdateRange` (32) and `Core.LightRangeMargin` (6). A
+  mobile's moves, `SendEverything` and `ClearScreen` search
+  `Core.MaxItemUpdateRange` (38) for items. A multi goes out 4 tiles past
+  items; a custom house by half its size, up to 38.
+- ServUO: items go out to the larger of the client's update range and
+  `Core.ItemUpdateRange`, lights 6 further. Moves search `GlobalRadarRange` (40),
+  which covers them; multis add half their size, up to 39.
+- Room tables (section 11) go out as far as items, plus the light margin.
 
 ## 6. Shapes and footprints
 
@@ -309,7 +316,7 @@ A fixed-multi change sends its completed affected room table, including connecte
 static topology when necessary. Higher revision coverage supersedes older labels;
 a table with coverage but no rooms removes those labels. Static-only tables and matching baseline decoration/generated doors need
 no traffic. Each map ships as one indexed `topology.uoma` file; rebuild indexes
-and closed-door anchors in `rebuild.uori` stay server-only. Observers receive relevant tables through update range plus six tiles.
+and closed-door anchors in `rebuild.uori` stay server-only. Observers receive relevant tables as far as items go (section 5), plus six tiles.
 
 Boat placement fields after version/operation are uint32 owner, uint32 placement
 revision, int32 map/X/Y/Z, uint32 definition revision, int32 definition count (1).
