@@ -1249,3 +1249,44 @@ and source hash `B9814834A1CC8802DB957E024CF47403D5FF257D3C16609EAA4138F0CABF77D
 All 1,450 topology tables and the rebuild index remain byte-identical to the
 previous dungeon4 archive; asset and decoration inputs are unchanged. Only the
 geometry contract/content identity changes. No identity bypass is used.
+
+
+## 24. Gable and eave fill
+
+Classic gables are stacked 3-Z courses, or nothing at all on a side the classic view never
+shows. The roof's finite skin sits 4 to 8 Z above its placed height (§18), so every gable and
+many eaves had a stepped gap under the roof that light and projectiles passed through and the
+model views showed. `Uohd.World.GableFill` builds the closing solid once for every consumer:
+
+* **Where:** `../UltimateProtocol/shared/physics/GableFill.cs`, copied by `task shared:sync`
+  to `Game/Physics/` in the client and `Server/Physics/` in both servers. It is not under
+  `shapes/`, because `scripts/enclosures/install.py` hashes every `shapes/*.cs` file into the
+  room archive's geometry contract. The fill does not change rooms, so it must not invalidate
+  the baked topology.
+* **Input:** a placed wall and a reader that lists the statics (and optionally the land
+  height) of a tile. It is C# 7.3, uses integer arithmetic only, and is cached by the wall's
+  graphic and its roofs' relative placements. A cache hit allocates nothing.
+* **Eligible walls:** `wall` and `opening` pieces, and `lowWall` courses stacked on another
+  wall. The piece must be its column's top wall piece within 48 Z (`GableFill.Reach`), with no
+  floor or land at its crown. It must also stand at the outside of the roof canopy across its
+  run: two tiles out on at least one side there is no roof of that storey. Partitions under the
+  same roof on both sides are never filled. The run and section come from the structure's most
+  common row and column of cells; posts are skipped.
+* **Solid:** each opaque roof prism within the wall's thickness, and higher than its crown,
+  closes the wall's section along the run the prism covers. The top is the prism's lower plane
+  extended across the wall; the bottom sits 1/8 Z inside the crown. Where two roofs cover the
+  same run, each keeps only where its plane is the lower one (coincident planes are kept once),
+  so the solid meets the roof skin with no step or gap. The parts are convex `ShapePrism`
+  solids in one optical group, with a dark, colliding material. `PartRoof` records the roof
+  each part closes under.
+* **Consumers:**
+  * `SpherePhysics.ProjectileBlocked` sweeps projectiles against the fill of every wall near a
+    roof;
+  * the client's `OccupancyGrid` stamps it as light-blocking voxels in every view;
+  * the 2:1 and perspective views draw its faces under the roofs that are drawn
+    (WORLD_MODELS.md, "Walls reach the roof").
+
+`GableFillTests` (client unit tests) cover the Trinsic hall's layout on the real shape data:
+the bare west gable, including its window under the ridge; partitions, ground railings,
+supporting walls and floors left unfilled; caching; and an optical ray stopped in the gap.
+`RoofAssemblyTests` checks that projectile queries still allocate nothing after warmup.

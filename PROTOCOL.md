@@ -357,3 +357,49 @@ view; observers retain the target until its art loads and display the pose only
 when their own 3D option is enabled. The server clears poses when movement or
 other state changes invalidate them. The packet does not alter a mobile's
 world position or collision.
+### Character jumps (`0xBF`, subcommand `0x007C`, version 4)
+
+The client waits for its outstanding movement to settle and sends one Animate
+request (`0x12`, selector `0xC7`). `jump` requests a vertical jump, `jumpf`
+requests a forward jump along the current fine facing, and `jumpt:X:Y` requests
+a map tile using unsigned decimal coordinates within the current jump range. The server chooses
+the exact fine-grid endpoint, validates the character, clearance and landing,
+and broadcasts the approved arc to visible clients. On level ground, a walking
+jump reaches 1.5 tiles on foot or 2.5 tiles on horseback. Running doubles the
+reach, matching the standard movement-speed ratio. Each unit of vertical drop
+adds one fine unit at a walk or two at a run, up to half a tile at a walk and
+one tile at a run.
+Supported horses, nightmares and dark steeds use the mounted collision volume.
+On level ground, a normal moving horse jump rises about 1.9 UO Z units and a full
+five-tile run jump takes 500 ms. Moving leaps can arc higher for clearance when needed.
+Version 4 retains the packet layout and identifies the updated mounted heights and
+travel limits. ClassicUO, ModernUO and ServUO share the same trajectory and bounds.
+Walls block these arcs, while low obstacles can be cleared.
+A jump can land on a higher walkable surface below its apex. The ascending
+portion reaches its peak earlier to clear the face of a rise.
+A forward jump may shorten to a nearer clear landing, down to one tile.
+An aimed jump validates the requested tile.
+
+The jump notification is 33 bytes including the five-byte extended-command
+header. Its payload is version (u8), mobile serial (u32), facing (u8, 0–15),
+arc height encoded as the duration in 50 ms simulation ticks (u8), travel time in milliseconds
+(u16 big endian, zero for a vertical jump), flags (u8, bit 0 mounted,
+bit 1 running),
+launch point, and landing point. Each
+point occupies nine bytes with two signed global fine coordinates (i32 big
+endian) and a signed UO Z (i8). Zero arc ticks cancels or rejects a jump.
+Travel time is proportional to distance at the character's current pace. A
+travelling jump launches immediately and releases movement at landing.
+On foot, a vertical jump prepares for 60 ms, spends 400 ms in the air, and
+recovers for 220 ms. On a horse, those phases take 120, 400, and 180 ms.
+Walking and running use distinct poses on foot and on horses. They show a
+short recovery after movement has been released on dry ground.
+The shared physics code samples the clearance arc locally. A travelling jump's
+landing uses the regular movement notifications and player-position update.
+Normal fall damage uses the difference between takeoff and landing heights.
+
+Walking, swimming and shoreline scrambles use ordinary movement notifications.
+Clients choose the pose from the wet support surface at the character's current
+height and the accepted movement. A walkable deck above water can support
+a landing. On foot, a jump can also land on exposed water, including below
+the takeoff point.
