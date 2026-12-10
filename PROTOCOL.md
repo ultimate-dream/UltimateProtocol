@@ -403,3 +403,13 @@ Clients choose the pose from the wet support surface at the character's current
 height and the accepted movement. A walkable deck above water can support
 a landing. On foot, a jump can also land on exposed water, including below
 the takeoff point.
+
+### World clock (`0xBF`, subcommand `0x0084`, version 1)
+
+ModernUO sends this 11-byte packet when its world clock changes, and to a
+newly logged-in player if an override is active. The six bytes after the
+extended header are the version, one mode byte, and a signed big-endian
+32-bit minute value. Mode 0 adds the value to the normal clock. Mode 1 holds
+the clock at that absolute minute before locality offsets. Mode 0 with value
+zero restores the default. The client discards the override on disconnect.
+The shared clock applies facet and longitude offsets after either mode.
