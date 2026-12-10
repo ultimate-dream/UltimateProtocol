@@ -95,6 +95,17 @@ The client's request stays the classic 3 bytes. Only the server's 0x22 changes.
 
 ## 5. Server → client packets
 
+### 0xBF / 0x0085 UOHD movement protocol offer: 6 bytes
+
+After accepting game-server login and enabling compression, a UOHD server sends
+`BF 00 06 00 85 01` before the initial character list (`0xA9`). The final byte
+identifies the version of the packet layouts in sections 4 and 5. A client
+that understands version 1 selects those layouts for the game connection.
+The server already uses these layouts, so no reply is required. A tile-based
+client can use the same wire format with full-tile requests and ignore the
+sub-tile fields on receive. Standard shards omit the offer. Legacy UOHD
+shards can still use explicitly configured framing.
+
 ### 0x20 Player update: 22 bytes (standard 19 + 3)
 Standard layout through Z (offset 18), then:
 
