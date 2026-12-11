@@ -106,6 +106,27 @@ client can use the same wire format with full-tile requests and ignore the
 sub-tile fields on receive. Standard shards omit the offer. Legacy UOHD
 shards can still use explicitly configured framing.
 
+### 0xBF / 0x0086 UOHD movement policy: 6 bytes
+
+After the framing offer and before the initial character list, the server sends
+`BF 00 06 00 86 <flags>`. Bit 0 of the flags byte allows
+fractional steps and odd (16-way) headings for players. Other bits are reserved.
+The current bytes are `01` when enabled and `00` for whole-tile movement.
+The policy applies to the connection and leaves the UOHD packet layouts intact.
+A client that receives a legacy framing offer without this policy retains its
+existing movement preference. A new client resets the policy on reconnect.
+
+In whole-tile mode the client requests 22 units and an even heading. The server
+rejects fractional steps and odd headings, and centers the player before world
+entry. Jumps land on tile centers within their permitted reach. NPC movement and
+item sub-positions continue to use their existing rules.
+
+Servers read the option at startup and default to whole-tile movement. Set
+`SubTileEnabled=true` in ServUO's `Config/Movement.cfg`, or
+`"movement.subTileEnabled": "True"` under `settings` in ModernUO's
+`Distribution/Configuration/modernuo.json`, to enable fractional movement.
+Restart the server after editing the setting.
+
 ### 0x20 Player update: 22 bytes (standard 19 + 3)
 Standard layout through Z (offset 18), then:
 
