@@ -388,12 +388,13 @@ requests a forward jump along the current fine facing, and `jumpt:X:Y` requests
 a map tile using unsigned decimal coordinates within the current jump range. The server chooses
 the exact fine-grid endpoint, validates the character, clearance and landing,
 and broadcasts the approved arc to visible clients. On level ground, a walking
-jump reaches 1.5 tiles on foot or 2.5 tiles on horseback. Running doubles the
+jump reaches 1.5 tiles on foot or 2.5 tiles while mounted. Running doubles the
 reach, matching the standard movement-speed ratio. Each unit of vertical drop
 adds one fine unit at a walk or two at a run, up to half a tile at a walk and
 one tile at a run.
-Supported horses, nightmares and dark steeds use the mounted collision volume.
-On level ground, a normal moving horse jump rises about 1.9 UO Z units and a full
+All ridable mounts use the mounted collision volume. The boat helm shares the
+mount layer and cannot jump. On level ground, a moving mount normally rises
+about 1.9 UO Z units and a full
 five-tile run jump takes 500 ms. Moving leaps can arc higher for clearance when needed.
 Version 4 retains the packet layout and identifies the updated mounted heights and
 travel limits. ClassicUO, ModernUO and ServUO share the same trajectory and bounds.
@@ -414,8 +415,9 @@ endian) and a signed UO Z (i8). Zero arc ticks cancels or rejects a jump.
 Travel time is proportional to distance at the character's current pace. A
 travelling jump launches immediately and releases movement at landing.
 On foot, a vertical jump prepares for 60 ms, spends 400 ms in the air, and
-recovers for 220 ms. On a horse, those phases take 120, 400, and 180 ms.
-Walking and running use distinct poses on foot and on horses. They show a
+recovers for 220 ms. Mounted, those phases take 120, 400, and 180 ms.
+Clients can play a planted rear for a stationary horse or follow the vertical
+arc for a hopping mount. Walking and running jumps show a
 short recovery after movement has been released on dry ground.
 The shared physics code samples the clearance arc locally. A travelling jump's
 landing uses the regular movement notifications and player-position update.
@@ -423,9 +425,12 @@ Normal fall damage uses the difference between takeoff and landing heights.
 
 Walking, swimming and shoreline scrambles use ordinary movement notifications.
 Clients choose the pose from the wet support surface at the character's current
-height and the accepted movement. A walkable deck above water can support
-a landing. On foot, a jump can also land on exposed water, including below
-the takeoff point.
+height and the accepted movement. Jump planning checks walkable multi
+components and planks above water before trying a water landing. The target
+stays fixed in world coordinates during flight. The server rechecks clearance
+and support at touchdown, so a departing boat cannot leave a rider standing
+over open water. On foot, a jump can also land on exposed water, including
+below the takeoff point.
 
 ### World clock (`0xBF`, subcommand `0x0084`, version 1)
 
@@ -436,3 +441,121 @@ extended header are the version, one mode byte, and a signed big-endian
 the clock at that absolute minute before locality offsets. Mode 0 with value
 zero restores the default. The client discards the override on disconnect.
 The shared clock applies facet and longitude offsets after either mode.
+
+## Experimental ship helm (0xBF / 0x0087, version 1)
+
+ModernUO and ServUO start with the experiment off. A GM can use
+`[ultimateship on` or `[ultimateship off` for the current process. ClassicUO
+negotiates after login on shards that sent the UOHD movement policy.
+Only clients that sent Hello receive ship frames. Switching off releases
+all seats and discards the temporary offsets. Standard boat packets and
+the saved multi keep their usual tile positions and cardinal facings.
+
+While aboard, a negotiated single click or a double click on the tillerman
+opens ship controls. The shard sends a standard gump when subtile sailing is
+off, the client has not sent Hello, or the boat is still using stock movement.
+Otherwise the live panel also lets the player sit at the helm. Both panels
+offer **Rename ship**. Only that action requests the owner or GM rename prompt.
+The standard gump has type `0x554F484D` (UOHM). Its first two text entries
+are the title and status. Its control group ID is the tiller item serial.
+ClassicUO uses that item's facing to point the compass north during standard
+sailing. For subtile sailing it uses the interpolated heading from the
+ship frame. ClassicUO draws the wooden helm and replies with
+the original gump serial and the corresponding `Helm` button ID. Other
+clients use the supplied layout. This never attaches a ship or seats a pilot.
+
+With subtile sailing enabled, spoken movement orders to an item tillerman
+start or reuse the same ship frame without opening the panel or taking a
+seat. The shard uses the existing localized speech keywords. A seated pilot
+has exclusive control. Only viewers that negotiated ship frames receive
+the smooth poses. Standard viewers still see the tile and facing updates.
+
+**Forward** and **unfurl sail** latch forward motion. **Left** and **right**
+drift sideways. **Port** and **starboard** turn 90 degrees, as do **turn
+left** and **turn right**. **Come about** turns 180 degrees. Turns retain
+the current thrust. **Slow** uses half speed and **one** runs for five
+ticks. **Stop**, **furl sail** and **drop anchor** cancel translation,
+turning and navigation. Chart orders use the same pins and arrival rules
+as standard sailing, turning toward each pin before advancing. Disabling
+subtile sailing restores the shard's original speech handling.
+
+Edit the sources in `shared/ships/`, then
+run `task shared:sync`. Fields are big-endian. The five-byte extended packet
+header is BF, total length (u16), subcommand (u16).
+
+**Client to shard** uses 13 bytes total. The payload is version (u8), order
+(u8), tillerman item serial (u32, zero for Hello), argument (u16).
+
+| Order | Argument |
+| --- | --- |
+| 0 Hello, 1 Open, 2 Sit, 3 Stand | 0 |
+| 4 Raise, 5 Lower, 6 Stop | 0 |
+| 7 Forward, 8 Backward, 9 Port, 10 Starboard | 0 |
+| 11 Turn left, 12 Turn right | 0, turn 90 degrees while keeping throttle |
+| 13 Manual | 3 × (throttle + 1) + rudder + 1, each input −1 through +1 |
+| 14 Aim | 0–3599, tenths of a degree clockwise from north |
+| 15 Rename | 0, request the existing owner or GM rename prompt |
+
+The shard checks the actual helm, boat, command permission, deck membership
+and pilot. Sit reserves one seat. Only its occupant may use Manual or Aim.
+Holding input refreshes the order every 200 ms. Releasing it sends Stop.
+Manual steering expires after 600 ms without input. Gump orders latch until
+changed. Stand stops the boat and returns control to the stock tillerman.
+The seated player retains their deck position for standing up. Their physical
+position while seated is the starboard seat.
+The client places that player's appearance on starboard and moves the
+uniformed sailor to port. The active character's steering pose and tiller
+use the change in heading between snapshots. The second figure is local
+to the client and has no entry in the ship manifest.
+
+**Shard to client** uses 32 + 4 × count bytes. The payload contains version
+and flags (u8 each), boat, tiller and visible pilot serials (u32 each), tile
+X, tile Y, heading (u16 each), signed world X and Y offsets (i16 each,
+45,056 units per tile), cardinal facing (u8, north = 0 through west = 3),
+count (u16) and visible member serials (u32 each, maximum 2,048). Flags are
+active 1, anchored 2, moving 4, open panel 8, enabled 16. Boat zero carries
+the shard policy. A nonzero boat without active ends that track.
+
+The shard advances at 100 ms per step, with 90,112 internal units per tile.
+A step covers 0.2 tiles at full throttle and up to 4.5 degrees of turn.
+The ordinary multi changes tile at half a tile and turns when heading
+differs by at least 48 degrees. For classic sailing ships (multis 0–23)
+the shard checks the rotated, translated deck outline against water, shore,
+statics, items and other multis. It checks two intermediate or final poses
+per straight step and four per turning step. At first contact it subdivides
+the remaining interval four times, moves to the last clear pose and stops.
+Touching a tile edge is legal. The silhouette excludes sails and the rudder.
+The shard checks both ends of a map wrap. Custom hulls retain stock fit tests.
+Passenger walking and map storage use the cardinal deck. The client
+derives local offsets from that deck, including in-progress walks, and
+applies one interpolated transform to the hull, fixtures, cargo and people.
+Pitch, roll and heave are visual. All three cameras use the same continuous
+heading. Classic keeps its parallel 44×44 projection while a ship is tracked.
+The shard carries a controlled pet's deck post through translation and turns.
+A new full snapshot replaces the visible manifest.
+Large position changes snap across map seams. Tracks expire after 2.5 s.
+
+**Interaction coordinates** use the latest authoritative snapshot. `WorldPose`
+stores tile-centred XY at 90,112 units per tile, UO Z and clockwise heading
+in tenths of a degree. `EntityFrame.Resolve` rotates a passenger's fine
+position and facing by the difference between the heading and proxy facing
+around the multi centre, then adds the fractional world offset. The pilot
+uses the starboard seat or hand grip rotated by the full heading. The
+default frame is the identity. `ToLocal` inverts the transform for contacts
+with bodies simulated on a particular deck.
+
+On the shards, keep entity identity until calling `PhysicalPosition.Of` for
+physics or `InteractionLocation()` for tile queries. A bare world point
+has no parent and receives no additional transform. Carried items inherit
+the root carrier's pose. Free projectiles acquire a world origin once.
+Attached visuals, lights and targeting use the character's rendered anchor,
+including the seated pilot. The client interpolates between snapshots and
+applies cosmetic wave motion only while drawing.
+
+ModernUO resolves both endpoints inside the engine for range, distance,
+targeting, line of sight and effects. Map sectors still index stored tiles.
+For effect recipients and movable sight blockers, `EntityPosition.SearchBounds`
+includes nearby decks in the candidate search. The final check uses the
+original range or sight line against projected positions. Passing an
+entity's raw `Location` into an interaction discards the frame association.
+Use the entity overload when one is available.
