@@ -174,12 +174,14 @@ Standard 26 bytes, then:
 | :--- | :--- | :--- |
 | 26 | sbyte | **subX** |
 | 27 | sbyte | **subY** |
-| 28–29 | uint16 | **Model ID** (0 = draw from art; 1 cube, 2 sphere, 3 barrel) |
+| 28–29 | uint16 | **Model ID** (0 = draw from art; 1–3 reserved for retired cube/sphere/barrel) |
 | 30 | byte | **Fine facing** (`0xFF` = none) |
 
 The extension applies only to standalone 0xF3. The 0xF3 entries inside 0xF7 bundles keep the standard 26 bytes.
 
-### 0xFE Physics body state (uohd): 35 bytes
+### 0xFE Physics body state (uohd): 35 bytes (reserved)
+
+The concrete `Sphere`, `Cube`, and `PhysicsBarrel` items and their active `0xFE` simulation loop were retired. Packet framing and `BodyShape` numeric IDs are preserved so dynamic rigid-body items can be reintroduced cleanly in the future; clients accept and ignore `0xFE` without simulating retired bodies.
 
 | Offset | Type | Field |
 | :--- | :--- | :--- |
@@ -259,7 +261,7 @@ Items store their sub-position as two sbytes: ServUO `Item` version 16, ModernUO
 
 `WandOfPhysicsAndLighting` is an administrator-only constructible item on both servers, with unlimited uses, no loot/crafting entry and no damage. Double-click it in your pack or hand and target ground, art or an object within 12 tiles. There is a 600 ms use interval and a limit of 16 simultaneous flights. The shell uses the shared shapes' collision footprints, land, static and multi floors/ceilings, and dynamic items. Indoor launches lower the apex and shorten flight time. A shell has a 50% explosion roll per collision tick, with an eight-second safety fuse. The explosion emits a brief large light and exactly 25 physical sparks; each spark independently samples a lifetime from a truncated power-law density proportional to `t^-2`, between 0.5 and 5 seconds (quantized to 50 ms ticks). On expiry it burns out with 25% probability or becomes a stationary, same-colour small light explosion with 75% probability. These secondary flashes last 200 ms, light a two-tile radius (the main flash reaches about five tiles), and produce no further sparks. All lifetimes and expiry rolls consume the shared seeded stream.
 
-The server chooses one seed when launching. `FireworkBurst` in the canonical `shared/physics/SpherePhysics.cs` owns the xorshift32 stream, palette, bounce rolls, spark velocities, colours and lifetimes. The shared fixed-tick solver advances each body at 50 ms, sweeping at fine-cell intervals against collision footprints and reflecting at walls, ground and ceilings. Client sprites and their coloured lights interpolate the same simulation. These are local transient effects, not world items or per-particle `0xFE` updates.
+The server chooses one seed when launching. `FireworkBurst` in the canonical `shared/physics/SpherePhysics.cs` owns the xorshift32 stream, palette, bounce rolls, spark velocities, colours and lifetimes. The shared fixed-tick solver (`SpherePhysics.cs` + `WorldPhysicsCollider.cs`) advances each body at 50 ms, sweeping against packed 3D world/prop models (`shared/worldmodels/`, `models.bin` `UOWM` v1) when loaded, falling back to `shared/shapes/` collision footprints and `ShapeGeometry` otherwise, and reflecting along the true isotropic 3D hit normal. Dynamic ground items supply their fine `SubX`/`SubY` offsets to both movement and projectile queries. Client sprites and their coloured lights interpolate the same simulation. These are local transient effects, not world items or per-particle `0xFE` updates.
 
 Authored roofs and flat roof/floor skins use shared finite geometry for projectile sweeps, including sloped tops, undersides and eaves extending beyond their owner tile. The search margin comes from their actual authored bounds. Attached wall tops and roof undersides share invisible joint solids, so a rocket cannot enter a building through a gap introduced by the classic art anchors. The same geometry receives and blocks light; genuinely detached roofs remain open. Other statics and roofs without detailed profiles retain their existing footprint and tile-height collision rules. This changes local collision geometry, not the seeded-firework wire format.
 
