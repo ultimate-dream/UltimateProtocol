@@ -263,6 +263,17 @@ keeps them. `ClassicWire` writes the header with a zero length, then rows and th
 `FinalizeMobileIncoming` checks the whole packet before it writes the length. A received packet
 is valid only when its declared length is its actual length and the terminator ends it exactly.
 
+### Remote movement playback
+
+ClassicUO and Godot use `shared/movement/RemoteWalk.cs` for extended `0x77` and
+`0x78` updates to other players and NPCs. The observer's own walking preference
+does not affect playback. Each stride starts at the last queued pose and includes
+the signed offsets on both ends. A change of tile can be a single fine unit.
+
+On deck, hull movement shifts the walk queue's tile coordinates and preserves
+its fine offsets. A matching `0x78` equipment refresh leaves that queue intact.
+A changed `0x78` pose places the passenger directly when the deck turns.
+
 ### 0xF3 World object
 
 | Offset | Type | Field |

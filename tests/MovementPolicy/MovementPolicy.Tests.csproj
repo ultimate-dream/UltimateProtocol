@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../shared/movement/FineGrid.cs" />
+    <Compile Include="../../shared/movement/RemoteWalk.cs" />
     <Compile Include="../../shared/movement/FineDirection.cs" />
     <Compile Include="../../shared/movement/MoveTiming.cs" />
     <Compile Include="../../shared/movement/SwimPace.cs" />
