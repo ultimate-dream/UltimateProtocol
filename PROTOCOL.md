@@ -564,12 +564,21 @@ The shared clock applies facet and longitude offsets after either mode.
 
 ## Experimental ship helm (0xBF / 0x0087, version 1)
 
-ModernUO and ServUO start with the experiment off. A GM can use
-`[ultimateship on` or `[ultimateship off` for the current process. ClassicUO
-negotiates after login on shards that sent the UOHD movement policy.
-Only clients that sent Hello receive ship frames. Switching off releases
-all seats and discards the temporary offsets. Standard boat packets and
-the saved multi keep their usual tile positions and cardinal facings.
+ModernUO and ServUO start with subtile sailing off by default. Enable it
+persistently with `SubTileSailingEnabled=true` in ServUO's
+`Config/Movement.cfg`, or `"movement.subTileSailingEnabled": "True"` under
+`settings` in ModernUO's `Configuration/modernuo.json` (takes effect on server
+start). ClassicUO and Godot-Ultima-Online share `ShipFrame.cs`,
+`ShipClientTrack.cs` and `ShipClientFleet.cs`. They negotiate after login on shards that sent the UOHD
+movement policy. Only clients that sent Hello receive ship frames. Switching
+off releases all seats and discards the temporary offsets. Standard boat
+packets and the saved multi keep their usual tile positions and cardinal
+facings.
+
+The first active snapshot finishes any queued 0xF6 movement before taking
+over presentation. The shared fleet tracks membership, pilot control and
+expiry. Map changes clear the fleet but retain the connection's policy.
+Each renderer supplies its tile dimensions before rounding pixel shifts.
 
 While aboard, a negotiated single click or a double click on the tillerman
 opens ship controls. The shard sends a standard gump when subtile sailing is

@@ -4,6 +4,61 @@ using Xunit;
 
 public class ShipTests
 {
+    private sealed class Fleet : ShipClientFleet<ShipClientTrack>
+    {
+        public uint Clock;
+        public int Handoffs;
+        protected override uint PlayerSerial => 7;
+        protected override uint Now => Clock;
+        protected override void FinishMovement(uint boat) => Handoffs++;
+        protected override void UpdateHelm(ShipSnapshot state, bool pilot, bool aboard) { }
+        protected override void CloseHelm(uint tiller) { }
+        protected override void SendControl(Helm op, uint tiller, int value) { }
+        public uint BoatOf(uint id) => FindMember(id)?.State.Boat ?? 0;
+        public void Expire() => ExpireTracks(Clock);
+    }
+
+    [Fact]
+    public void ClientFleetKeepsPolicyAcrossMapsAndDropsItOnLogout()
+    {
+        var fleet = new Fleet();
+        var state = new ShipSnapshot { Boat = 1, Tiller = 2, Pilot = 7, Flags = ShipFlags.Active };
+        fleet.Receive(state);
+        Assert.False(fleet.Piloting);
+        fleet.Receive(new() { Flags = ShipFlags.Enabled });
+        fleet.Receive(state);
+        fleet.Receive(state);
+        Assert.Equal(1, fleet.Handoffs);
+        Assert.True(fleet.Piloting);
+        fleet.ClearTracks();
+        Assert.True(fleet.Available && fleet.Enabled);
+        Assert.False(fleet.Piloting || fleet.SailingView);
+        fleet.Receive(state);
+        Assert.True(fleet.Piloting);
+        fleet.Receive(new() { Boat = 1, Tiller = 2, Flags = ShipFlags.Active });
+        Assert.False(fleet.Piloting);
+        Assert.Equal(0u, fleet.BoatOf(7));
+        fleet.Clear();
+        Assert.False(fleet.Available || fleet.Enabled || fleet.SailingView);
+    }
+
+    [Fact]
+    public void ExpiringAnOlderShipPreservesReassignedMembersAcrossTickWrap()
+    {
+        var fleet = new Fleet { Clock = uint.MaxValue - 10 };
+        fleet.Receive(new() { Flags = ShipFlags.Enabled });
+        fleet.Receive(new() { Boat = 1, Tiller = 2, Pilot = 7, Members = { 8 }, Flags = ShipFlags.Active });
+        fleet.Clock = 50;
+        fleet.Receive(new() { Boat = 3, Tiller = 4, Members = { 8 }, Flags = ShipFlags.Active });
+        fleet.Clock = ShipClientTrack.ExpireMs;
+        fleet.Expire();
+        Assert.False(fleet.Tracks(1) || fleet.Piloting);
+        Assert.Equal(3u, fleet.BoatOf(8));
+        fleet.Receive(new() { Boat = 3 });
+        Assert.False(fleet.SailingView);
+        Assert.Equal(0u, fleet.BoatOf(8));
+    }
+
     [Theory]
     [InlineData(4, -4)]
     [InlineData(4, -5)]
@@ -128,5 +183,120 @@ public class ShipTests
         Assert.Equal(0, y, 7);
         Assert.Equal(20, ShipFrame.Delta(3590, 10));
         Assert.Equal(-20, ShipFrame.Delta(10, 3590));
+    }
+
+    [Theory]
+    [InlineData(3590, 35, 1)]
+    [InlineData(35, 3590, -1)]
+    public void ClientTrackEasesSteeringAcrossNorthAndExpires(ushort start, ushort end, int sign)
+    {
+        var track = new ShipClientTrack();
+        track.Accept(new ShipSnapshot { Boat = 1, X = 100, Y = 100, Heading = start, Flags = ShipFlags.Active | ShipFlags.Moving }, 1000);
+        var s0 = track.Evaluate(100, 100, 0, 1000, 22, 22);
+        Assert.Equal(0, s0.SteeringStep);
+        Assert.Equal(0, s0.ShiftPxX);
+        Assert.Equal(0, s0.ShiftPxY);
+
+        track.Accept(new ShipSnapshot { Boat = 1, X = 100, Y = 100, Heading = end, Flags = ShipFlags.Active | ShipFlags.Moving }, 1000);
+        var mid = track.Evaluate(100, 100, 0, 1060, 22, 22);
+        Assert.InRange(sign * mid.SteeringStep, 1, ShipClientTrack.FullLock - 1);
+        Assert.False(track.IsExpired(1000 + ShipClientTrack.ExpireMs));
+        Assert.True(track.IsExpired(1000 + ShipClientTrack.ExpireMs + 1));
+
+        var settled = track.Evaluate(100, 100, 0, 2000, 22, 22);
+        Assert.Equal(0, settled.SteeringStep);
+    }
+
+    [Theory]
+    [InlineData(22, 11)]
+    [InlineData(11, 6)]
+    public void ClientTrackProjectsBeforeRounding(int halfHeight, int expectedY)
+    {
+        var track = new ShipClientTrack();
+        track.Accept(new ShipSnapshot { Boat = 1, X = 100, Y = 100, OffsetX = 22528 }, 500);
+        var sample = track.Evaluate(100, 100, 0, 500, 22, halfHeight);
+        Assert.Equal(11, sample.ShiftPxX);
+        Assert.Equal(expectedY, sample.ShiftPxY);
+    }
+
+    [Fact]
+    public void ClientTrackInterpolatesSnapsAndComputesIsometricShift()
+    {
+        var track = new ShipClientTrack();
+        track.Accept(new ShipSnapshot { Boat = 1, X = 100, Y = 100, OffsetX = 0, OffsetY = 0, Heading = 0, Flags = ShipFlags.Active }, 500);
+        track.Accept(new ShipSnapshot { Boat = 1, X = 100, Y = 100, OffsetX = 22528, OffsetY = -22528, Heading = 0, Flags = ShipFlags.Active }, 500);
+        var half = track.Evaluate(100, 100, 0, 500 + ShipFrame.TickMs / 2, 22, 22);
+        Assert.Equal(0.25f, half.PoseX - 100.5f, 4);
+        Assert.Equal(-0.25f, half.PoseY - 100.5f, 4);
+        Assert.Equal(11, half.ShiftPxX);
+        Assert.Equal(0, half.ShiftPxY);
+
+        // Large jump (> 1 tile) snaps immediately.
+        track.Accept(new ShipSnapshot { Boat = 1, X = 110, Y = 120, OffsetX = 0, OffsetY = 0, Heading = 900, Flags = ShipFlags.Active }, 700);
+        var snapped = track.Evaluate(110, 120, 1, 700, 22, 22);
+        Assert.Equal(110.5f, snapped.PoseX, 5);
+        Assert.Equal(120.5f, snapped.PoseY, 5);
+        Assert.Equal(0f, snapped.YawRad, 5);
+    }
+
+    [Fact]
+    public void ClientMathHandlesFramesDeckLocalControlsCompassGraphicsAndSnapshots()
+    {
+        var snap = new ShipSnapshot
+        {
+            Boat = 0x40000001, Tiller = 0x40000002, Pilot = 7, X = 100, Y = 200,
+            Heading = 450, OffsetX = 1000, OffsetY = -2000, Facing = 1, Flags = ShipFlags.Active
+        };
+        var passengerFrame = ShipClientMath.BuildEntityFrame(snap, false, 100, 204, 3);
+        var pilotFrame = ShipClientMath.BuildEntityFrame(snap, true, 100, 204, 3);
+        var local = WorldPose.FromTile(100, 200, 0);
+        Assert.NotEqual(passengerFrame.Resolve(local), pilotFrame.Resolve(local));
+        Assert.Equal(default(EntityFrame), ShipClientMath.BuildEntityFrame(null, false, 0, 0, 0));
+
+        float x = 102f, y = 203f;
+        ShipClientMath.ToDeckLocal(100, 200, 0, ref x, ref y);
+        Assert.Equal((2f, 3f), (x, y));
+        x = 102f; y = 203f;
+        ShipClientMath.ToDeckLocal(100, 200, 1, ref x, ref y);
+        Assert.Equal((3f, -2f), (x, y));
+        x = 102f; y = 203f;
+        ShipClientMath.ToDeckLocal(100, 200, 2, ref x, ref y);
+        Assert.Equal((-2f, -3f), (x, y));
+        x = 102f; y = 203f;
+        ShipClientMath.ToDeckLocal(100, 200, 3, ref x, ref y);
+        Assert.Equal((-3f, 2f), (x, y));
+
+        Helm lastOp = Helm.Stop;
+        int lastVal = 0;
+        uint lastTicks = 0;
+        Assert.False(ShipClientMath.TryBuildControl(0, 0, -1, 100, ref lastOp, ref lastVal, ref lastTicks, out _, out _));
+        Assert.True(ShipClientMath.TryBuildControl(1, 1, -1, 100, ref lastOp, ref lastVal, ref lastTicks, out var op, out int val));
+        Assert.Equal(Helm.Manual, op);
+        Assert.Equal(8, val);
+        Assert.False(ShipClientMath.TryBuildControl(1, 1, -1, 299, ref lastOp, ref lastVal, ref lastTicks, out _, out _));
+        Assert.True(ShipClientMath.TryBuildControl(1, 1, -1, 300, ref lastOp, ref lastVal, ref lastTicks, out _, out _));
+        Assert.False(ShipClientMath.TryBuildControl(1, -1, -1, 349, ref lastOp, ref lastVal, ref lastTicks, out _, out _));
+        Assert.True(ShipClientMath.TryBuildControl(1, -1, -1, 350, ref lastOp, ref lastVal, ref lastTicks, out op, out val));
+        Assert.Equal(6, val);
+        Assert.True(ShipClientMath.TryBuildControl(0, 0, 900, 360, ref lastOp, ref lastVal, ref lastTicks, out op, out val));
+        Assert.Equal(Helm.Aim, op);
+        Assert.Equal(900, val);
+        Assert.True(ShipClientMath.TryBuildControl(0, 0, -1, 370, ref lastOp, ref lastVal, ref lastTicks, out op, out val));
+        Assert.Equal(Helm.Stop, op);
+        Assert.Equal(0, val);
+
+        Assert.Equal(900, ShipClientMath.AimHeadingFromMapDelta(10, 0));
+        Assert.Equal(-Math.PI / 2, ShipClientMath.HeadingToCompassAngle(900), 5);
+        Assert.True(ShipClientMath.TryGetStandardCompassAngle(0x3E4E, out float angle) && angle == 0f);
+        Assert.False(ShipClientMath.TryGetStandardCompassAngle(0x1234, out _));
+        Assert.True(ShipClientMath.IsHelmGraphic(0x3E4E) && !ShipClientMath.IsHelmGraphic(0x3EBC));
+        Assert.True(ShipClientMath.IsRudderGraphic(0x3EBC) && !ShipClientMath.IsRudderGraphic(0x3E4E));
+
+        Assert.Null(ShipClientMath.TryDecodeSnapshot(null));
+        Assert.Null(ShipClientMath.TryDecodeSnapshot(new byte[ShipClientMath.MaxSnapshotPayloadBytes + 1]));
+        var bytes = snap.Encode();
+        var decoded = ShipClientMath.TryDecodeSnapshot(bytes[5..]);
+        Assert.NotNull(decoded);
+        Assert.Equal(snap.Boat, decoded.Boat);
     }
 }

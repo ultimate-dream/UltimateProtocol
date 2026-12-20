@@ -13,6 +13,8 @@
     <Compile Include="../../shared/movement/ClassicWireFields.cs" />
     <Compile Include="../../shared/movement/ClassicWire.cs" />
     <Compile Include="../../shared/ships/ShipFrame.cs" />
+    <Compile Include="../../shared/ships/ShipClientTrack.cs" />
+    <Compile Include="../../shared/ships/ShipClientFleet.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.10.0" />
     <PackageReference Include="xunit" Version="2.9.0" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all" />
