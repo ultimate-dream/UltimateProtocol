@@ -4,6 +4,23 @@ using Xunit;
 
 public class ShipTests
 {
+    [Fact]
+    public void ShipNamesAreBoundedAndDoNotReplaceMovementState()
+    {
+        var fleet = new Fleet();
+        fleet.Receive(new ShipSnapshot { Flags = ShipFlags.Enabled });
+        fleet.Receive(new ShipSnapshot { Flags = ShipFlags.Active, Boat = 2, Tiller = 8, Pilot = 7 });
+        var reply = new ShipSnapshot { Flags = ShipFlags.Name, Tiller = 8, ShipName = new string('A', 39) + "🚢" };
+        var bytes = reply.Encode();
+        var decoded = ShipSnapshot.Decode(bytes[5..]);
+        Assert.Equal(new string('A', 39), decoded.ShipName);
+        Assert.Equal(8u, decoded.Tiller);
+        Assert.Null(ShipSnapshot.Decode(bytes[5..^1]));
+        fleet.Receive(decoded);
+        Assert.True(fleet.Piloting);
+        Assert.True(fleet.Enabled);
+    }
+
     private sealed class Fleet : ShipClientFleet<ShipClientTrack>
     {
         public uint Clock;

@@ -600,9 +600,11 @@ takes a free helm and shifts the tillerman to port. Double-clicking the
 tillerman again or double-clicking your seated character releases the helm.
 The live panel shows **Take the till** when the helm is free and **Release
 the till** for the confirmed pilot. The button is disabled while another
-player is at the helm. Both panels offer **Rename ship**. Only that action requests the owner or GM rename prompt.
+player is at the helm. The anchor button shows **Raise anchor** at anchor and **Drop anchor**
+otherwise. Edit the name in the title and press Enter to submit it. The
+shard checks ownership or GM access and returns the accepted name.
 The standard gump has type `0x554F484D` (UOHM). Its first two text entries
-are the title and status. Its control group ID is the tiller item serial.
+are the name (text entry 1) and status. Its control group ID is the tiller item serial.
 ClassicUO uses that item's facing to point the compass north during standard
 sailing. For subtile sailing it uses the interpolated heading from the
 ship frame. ClassicUO draws the wooden helm and replies with
@@ -628,7 +630,7 @@ Edit the sources in `shared/ships/`, then
 run `task shared:sync`. Fields are big-endian. The five-byte extended packet
 header is BF, total length (u16), subcommand (u16).
 
-**Client to shard** uses 13 bytes total. The payload is version (u8), order
+**Client to shard** uses 13 bytes before any name data. The payload is version (u8), order
 (u8), tillerman item serial (u32, zero for Hello), argument (u16).
 
 | Order | Argument |
@@ -639,7 +641,12 @@ header is BF, total length (u16), subcommand (u16).
 | 11 Turn left, 12 Turn right | 0, one 4.5° increment per press or held tick, retaining thrust |
 | 13 Manual | 3 × (throttle + 1) + rudder + 1, each input −1 through +1 |
 | 14 Aim | 0–3599, tenths of a degree clockwise from north |
-| 15 Rename | 0, request the existing owner or GM rename prompt |
+| 15 Rename | 0, legacy rename prompt |
+| 16 ReadName | 0, query the current name when opening the helm |
+| 17 SetName | UTF-16 code unit count (0–40), followed by that many big-endian units. Zero clears the name. |
+
+ReadName and SetName replies use the same layout as SetName with reply
+flag 32 in place of the order. They do not update the ship track or policy.
 
 The shard checks the actual helm, boat, command permission, deck membership
 and pilot. Sit reserves one seat. Only its occupant may use Manual or Aim.
@@ -658,7 +665,7 @@ uniformed sailor to port. The active character's steering pose and tiller
 use the change in heading between snapshots. The second figure is local
 to the client and has no entry in the ship manifest.
 
-**Shard to client** uses 32 + 4 × count bytes. The payload contains version
+**Shard to client movement** uses 32 + 4 × count bytes. The payload contains version
 and flags (u8 each), boat, tiller and visible pilot serials (u32 each), tile
 X, tile Y, heading (u16 each), signed world X and Y offsets (i16 each,
 45,056 units per tile), cardinal facing (u8, north = 0 through west = 3),
