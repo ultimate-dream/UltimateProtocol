@@ -13,9 +13,45 @@ public class ShipTests
         protected override void FinishMovement(uint boat) => Handoffs++;
         protected override void UpdateHelm(ShipSnapshot state, bool pilot, bool aboard) { }
         protected override void CloseHelm(uint tiller) { }
-        protected override void SendControl(Helm op, uint tiller, int value) { }
+        public (int X, int Y, int Z)? Walk;
+        public Helm Sent;
+        public int Value;
+        protected override void WalkToDeck(int x, int y, int z) => Walk = (x, y, z);
+        protected override void SendControl(Helm op, uint tiller, int value) => (Sent, Value) = (op, value);
         public uint BoatOf(uint id) => FindMember(id)?.State.Boat ?? 0;
         public void Expire() => ExpireTracks(Clock);
+    }
+
+    [Fact]
+    public void OppositeKeyWinsWhenBothKeysOverlap()
+    {
+        var fleet = new Fleet();
+        fleet.Receive(new() { Flags = ShipFlags.Enabled });
+        fleet.Receive(new() { Boat = 1, Tiller = 2, Pilot = 7, Flags = ShipFlags.Active });
+        fleet.ControlKeys(true, false, 0);
+        Assert.Equal(7, fleet.Value);
+        fleet.ControlKeys(true, true, 0);
+        Assert.Equal(1, fleet.Value);
+        fleet.Clock += 200;
+        fleet.ControlKeys(true, true, 0);
+        Assert.Equal(1, fleet.Value);
+        fleet.ControlKeys(false, false, 0);
+        Assert.Equal((Helm.Manual, 4), (fleet.Sent, fleet.Value));
+    }
+
+    [Fact]
+    public void DeckClickWaitsForReleaseAndFollowsTheHull()
+    {
+        var fleet = new Fleet();
+        fleet.Receive(new() { Flags = ShipFlags.Enabled });
+        fleet.Receive(new() { Boat = 1, Tiller = 2, Pilot = 7, X = 100, Y = 100, Flags = ShipFlags.Active });
+        Assert.False(fleet.LeaveForDeck(3, 101, 102, 4));
+        Assert.True(fleet.LeaveForDeck(1, 101, 102, 4));
+        fleet.Control(1, 0);
+        Assert.Equal(Helm.Stand, fleet.Sent);
+        Assert.Null(fleet.Walk);
+        fleet.Receive(new() { Boat = 1, Tiller = 2, Members = { 7 }, X = 101, Y = 100, Facing = 1, Flags = ShipFlags.Active });
+        Assert.Equal((99, 101, 4), fleet.Walk.Value);
     }
 
     [Fact]
@@ -275,15 +311,16 @@ public class ShipTests
         Assert.Equal(8, val);
         Assert.False(ShipClientMath.TryBuildControl(1, 1, -1, 299, ref lastOp, ref lastVal, ref lastTicks, out _, out _));
         Assert.True(ShipClientMath.TryBuildControl(1, 1, -1, 300, ref lastOp, ref lastVal, ref lastTicks, out _, out _));
-        Assert.False(ShipClientMath.TryBuildControl(1, -1, -1, 349, ref lastOp, ref lastVal, ref lastTicks, out _, out _));
-        Assert.True(ShipClientMath.TryBuildControl(1, -1, -1, 350, ref lastOp, ref lastVal, ref lastTicks, out op, out val));
+        Assert.True(ShipClientMath.TryBuildControl(1, -1, -1, 349, ref lastOp, ref lastVal, ref lastTicks, out _, out _));
+        Assert.False(ShipClientMath.TryBuildControl(1, -1, -1, 350, ref lastOp, ref lastVal, ref lastTicks, out op, out val));
         Assert.Equal(6, val);
         Assert.True(ShipClientMath.TryBuildControl(0, 0, 900, 360, ref lastOp, ref lastVal, ref lastTicks, out op, out val));
         Assert.Equal(Helm.Aim, op);
         Assert.Equal(900, val);
         Assert.True(ShipClientMath.TryBuildControl(0, 0, -1, 370, ref lastOp, ref lastVal, ref lastTicks, out op, out val));
-        Assert.Equal(Helm.Stop, op);
-        Assert.Equal(0, val);
+        Assert.Equal(Helm.Manual, op);
+        Assert.Equal(4, val);
+        Assert.False(ShipClientMath.TryBuildControl(0, 0, -1, 600, ref lastOp, ref lastVal, ref lastTicks, out _, out _));
 
         Assert.Equal(900, ShipClientMath.AimHeadingFromMapDelta(10, 0));
         Assert.Equal(-Math.PI / 2, ShipClientMath.HeadingToCompassAngle(900), 5);

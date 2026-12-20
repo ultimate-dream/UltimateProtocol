@@ -594,8 +594,13 @@ Each renderer supplies its tile dimensions before rounding pixel shifts.
 While aboard, a negotiated single click or a double click on the tillerman
 opens ship controls. The shard sends a standard gump when subtile sailing is
 off, the client has not sent Hello, or the boat is still using stock movement.
-Otherwise the live panel also lets the player sit at the helm. Both panels
-offer **Rename ship**. Only that action requests the owner or GM rename prompt.
+With fine sailing, walking past the tiller or opening the panel with a
+single click leaves movement on foot. Double-clicking the tillerman aboard
+takes a free helm and shifts the tillerman to port. Double-clicking the
+tillerman again or double-clicking your seated character releases the helm.
+The live panel shows **Take the till** when the helm is free and **Release
+the till** for the confirmed pilot. The button is disabled while another
+player is at the helm. Both panels offer **Rename ship**. Only that action requests the owner or GM rename prompt.
 The standard gump has type `0x554F484D` (UOHM). Its first two text entries
 are the title and status. Its control group ID is the tiller item serial.
 ClassicUO uses that item's facing to point the compass north during standard
@@ -631,16 +636,21 @@ header is BF, total length (u16), subcommand (u16).
 | 0 Hello, 1 Open, 2 Sit, 3 Stand | 0 |
 | 4 Raise, 5 Lower, 6 Stop | 0 |
 | 7 Forward, 8 Backward, 9 Port, 10 Starboard | 0 |
-| 11 Turn left, 12 Turn right | 0, turn 90 degrees while keeping throttle |
+| 11 Turn left, 12 Turn right | 0, one 4.5° increment per press or held tick, retaining thrust |
 | 13 Manual | 3 × (throttle + 1) + rudder + 1, each input −1 through +1 |
 | 14 Aim | 0–3599, tenths of a degree clockwise from north |
 | 15 Rename | 0, request the existing owner or GM rename prompt |
 
 The shard checks the actual helm, boat, command permission, deck membership
 and pilot. Sit reserves one seat. Only its occupant may use Manual or Aim.
-Holding input refreshes the order every 200 ms. Releasing it sends Stop.
-Manual steering expires after 600 ms without input. Gump orders latch until
-changed. Stand stops the boat and returns control to the stock tillerman.
+Holding keyboard or mouse input refreshes the order every 200 ms. Releasing
+it sends Manual 4, which centres the rudder and retains thrust. After 600 ms
+without input, the rudder also centres. Opposite thrust brakes over five ticks
+from full speed. Release and press again to reverse. Drop anchor and explicit
+Stop halt immediately. A held panel turn repeats every 100 ms.
+Stand returns the helm to the tillerman and retains thrust while the captain
+remains aboard. Clicking a deck surface requests Stand and starts walking
+to the selected deck tile after the server confirms release.
 The seated player retains their deck position for standing up. Their physical
 position while seated is the starboard seat.
 The client places that player's appearance on starboard and moves the
