@@ -196,8 +196,9 @@ connected rebuild chunk groups. It contains no column geometry.
 
 The UORB format is version 2 and uses bounded DEFLATE compression. Both packed
 and expanded lengths are bounded; expanded data is checksummed and validated.
-Generated archives under `shared/enclosures/data/` are gitignored. Baking uses a
-fresh staging directory and replaces the prior map only after success.
+The standard archives for maps 0–5 are tracked under `shared/enclosures/data/`.
+Additional maps are ignored by default. Baking uses a fresh staging directory
+and replaces the prior map only after success.
 
 ## Agreement and lookup
 

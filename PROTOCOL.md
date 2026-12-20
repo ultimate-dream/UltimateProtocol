@@ -23,7 +23,7 @@ A tile is 22 fine units on each axis. A position is the tile (`X`, `Y`) plus a s
 
   | Constant | Value | Notes |
   | :--- | :--- | :--- |
-  | Units per tile | 22 | Servers: `Mobile.FineUnitsPerTile`; client: `Constants.FINE_UNITS_PER_TILE` |
+  | Units per tile | 22 | Shared: `FineGrid.UnitsPerTile`; servers: `Mobile.FineUnitsPerTile`; client: `Constants.FINE_UNITS_PER_TILE` |
   | Range | `FineMin = −11`, `FineMax = +10` | |
   | Centre | `FineCenter = 0` | |
   | Manual step | 6 | `FineStepDefault` / `FINE_STEP` |
@@ -58,12 +58,45 @@ odd d:   (dx, dy) = ((ax + bx) × s / 2, (ay + by) × s / 2)     (integer divisi
 The new sub-position is `sub + d` per axis.
 - **Entering the next tile:** if the result is below −11 or above +10, the step enters the next tile on that axis, and `sub` wraps by ±22. A diagonal step crosses at most one tile edge per axis, so the tile step itself may be cardinal.
 - **Footprints:** every step, whether or not it changes tile, is swept against footprints at each fine point it passes (section 6). A step that changes tile is also subject to the normal tile movement rules.
-- **Timing:** a step costs the normal tile move delay × `s / 22`.
+- **Timing:** a step costs the normal tile move delay × `s / 22` (integer division, at least 1 ms). A turn costs the unscaled turn delay. The client interpolates a fractional step over its whole scaled duration; a whole-tile step finishes one frame early, as in classic UO.
+
+The grid, headings, step deltas and timing are implemented once in `shared/movement/` (`FineGrid`, `FineDirection`, `MoveTiming`).
 - **Turning:** a request whose direction differs from the current fine facing only turns, as in classic UO.
 
 Client prediction and the servers use these exact formulas.
 
 ## 4. Client → server packets
+
+The byte layouts in sections 4 and 5 are implemented once in `shared/movement/ClassicWire.cs`
+(field sets in `ClassicWireFields.cs`). A connection's layout is a `ClassicFraming`:
+
+| Flag | Meaning |
+| :--- | :--- |
+| `Extended` | UOHD framing (the `0xBF`/`0x0085` offer, or explicit configuration): the fine fields below are present |
+| `ContainerGrid` | 6017+ clients: `0x08` carries the container grid byte |
+| `HighSeas` | 7090+ clients: standalone `0xF3` is 26 bytes (24 in Stygian Abyss) |
+| `NewEquipment` | 7.0.33.1+ clients: every `0x78` equipment row carries a hue |
+| `Bundled` | The record is a `0xF3` inside a `0xF7` list |
+
+Without `Extended` the fine fields are not sent; a reader then takes sub-position 0, model 0 and
+fine facing `0xFF` (none), and a `0x02` as a 22-unit step in the legacy heading. Fixed-size
+packets must be exactly their selected length. A failed read or write reports nothing and writes
+nothing.
+
+| Packet | Direction | Standard | UOHD |
+| :--- | :--- | :--- | :--- |
+| `0x02` Move request | C→S | 7 | 9 |
+| `0x08` Drop item, before 6017 | C→S | 14 | 14 |
+| `0x08` Drop item, 6017+ | C→S | 15 | 17 |
+| `0x22` Resync request | C→S | 3 | 3 |
+| `0x20` Player update | S→C | 19 | 22 |
+| `0x21` Move reject | S→C | 8 | 11 |
+| `0x22` Move acknowledge | S→C | 3 | 5 |
+| `0x77` Mobile moving | S→C | 17 | 20 |
+| `0x78` Mobile incoming | S→C | variable, at least 23 | variable, at least 26 |
+| `0xF3` World object, Stygian Abyss | S→C | 24 | 24 |
+| `0xF3` World object, High Seas, standalone | S→C | 26 | 31 |
+| `0xF3` World object, High Seas, inside `0xF7` | S→C | 26 | 26 |
 
 ### 0x02 Move request: 9 bytes (standard 7 + 2)
 
@@ -89,9 +122,22 @@ Client prediction and the servers use these exact formulas.
 | 15 | sbyte | **subX**, −11..+10 (ground drops) |
 | 16 | sbyte | **subY** |
 
+### 0x08 Drop item (before 6017): 14 bytes (unchanged)
+
+This form has no grid byte and no fine fields: the container serial follows Z directly.
+
+| Offset | Type | Field |
+| :--- | :--- | :--- |
+| 0 | byte | `0x08` |
+| 1–4 | uint32 | Item serial |
+| 5–6, 7–8 | uint16 | X, Y |
+| 9 | sbyte | Z |
+| 10–13 | uint32 | Container serial (`0xFFFFFFFF` = ground) |
+
 ### 0x22 Resync request: 3 bytes (unchanged)
 
-The client's request stays the classic 3 bytes. Only the server's 0x22 changes.
+The client's request stays the classic 3 bytes, `22 00 00`, in every framing. Only the server's
+0x22 changes, so a reader must know the direction to size a 0x22.
 
 ## 5. Server → client packets
 
@@ -128,10 +174,19 @@ Servers read the option at startup and default to whole-tile movement. Set
 Restart the server after editing the setting.
 
 ### 0x20 Player update: 22 bytes (standard 19 + 3)
-Standard layout through Z (offset 18), then:
 
 | Offset | Type | Field |
 | :--- | :--- | :--- |
+| 0 | byte | `0x20` |
+| 1–4 | uint32 | Serial |
+| 5–6 | uint16 | Body |
+| 7 | byte | Graphic increment |
+| 8–9 | uint16 | Hue |
+| 10 | byte | Flags |
+| 11–12, 13–14 | uint16 | X, Y |
+| 15–16 | uint16 | Server ID |
+| 17 | byte | Direction |
+| 18 | sbyte | Z |
 | 19 | sbyte | **subX** |
 | 20 | sbyte | **subY** |
 | 21 | byte | **fineFacing** |
@@ -162,22 +217,87 @@ Standard layout through Z (offset 18), then:
 If the authoritative sub-position differs from the client's prediction for that sequence, the client treats the step as rejected and resyncs.
 
 ### 0x77 Mobile moving: 20 bytes (standard 17 + 3)
-Standard layout through notoriety (offset 16), then **subX** (17), **subY** (18) and **fineFacing** (19).
-
-### 0x78 Mobile incoming: variable (+3)
-After the standard fixed header (through notoriety), and before the equipment list: **subX**, **subY**, **fineFacing**.
-
-### 0xF3 World object (High Seas form): 31 bytes (standard 26 + 5)
-Standard 26 bytes, then:
 
 | Offset | Type | Field |
 | :--- | :--- | :--- |
-| 26 | sbyte | **subX** |
+| 0 | byte | `0x77` |
+| 1–4 | uint32 | Serial |
+| 5–6 | uint16 | Body |
+| 7–8, 9–10 | uint16 | X, Y |
+| 11 | sbyte | Z |
+| 12 | byte | Direction |
+| 13–14 | uint16 | Hue |
+| 15 | byte | Flags |
+| 16 | byte | Notoriety |
+| 17 | sbyte | **subX** |
+| 18 | sbyte | **subY** |
+| 19 | byte | **fineFacing** |
+
+### 0x78 Mobile incoming: variable (+3)
+
+| Offset | Type | Field |
+| :--- | :--- | :--- |
+| 0 | byte | `0x78` |
+| 1–2 | uint16 | Packet length, the whole packet |
+| 3–6 | uint32 | Serial |
+| 7–8 | uint16 | Body |
+| 9–10, 11–12 | uint16 | X, Y |
+| 13 | sbyte | Z |
+| 14 | byte | Direction |
+| 15–16 | uint16 | Hue |
+| 17 | byte | Flags |
+| 18 | byte | Notoriety |
+| 19 | sbyte | **subX** |
+| 20 | sbyte | **subY** |
+| 21 | byte | **fineFacing** |
+| 22 | | Equipment rows (19 without the UOHD fields) |
+
+Each equipment row is a uint32 serial, a uint16 graphic and a byte layer, then the hue:
+
+- **New format (7.0.33.1+):** the uint16 hue always follows, and the graphic is the full 16 bits. A row is 9 bytes.
+- **Legacy format:** the hue follows only when the graphic's high bit (`0x8000`) is set; the graphic is the low 15 bits. A row is 9 bytes with a hue, 7 without, and a graphic of `0x8000` or above can't be sent.
+
+A zero serial (4 bytes) ends the list and the packet: the shortest packet is 23 bytes, or 26 with
+the UOHD fields. Servers skip a layer already sent, but the format allows repeats and a reader
+keeps them. `ClassicWire` writes the header with a zero length, then rows and the terminator, and
+`FinalizeMobileIncoming` checks the whole packet before it writes the length. A received packet
+is valid only when its declared length is its actual length and the terminator ends it exactly.
+
+### 0xF3 World object
+
+| Offset | Type | Field |
+| :--- | :--- | :--- |
+| 0 | byte | `0xF3` |
+| 1–2 | uint16 | `0x0001` |
+| 3 | byte | Type: 0 item, 1 mobile, 2 multi |
+| 4–7 | uint32 | Serial |
+| 8–9 | uint16 | Graphic |
+| 10 | byte | Graphic increment |
+| 11–12, 13–14 | uint16 | Amount, second amount |
+| 15–16, 17–18 | uint16 | X, Y |
+| 19 | sbyte | Z |
+| 20 | byte | Direction or light |
+| 21–22 | uint16 | Hue |
+| 23 | byte | Flags |
+| 24–25 | uint16 | High Seas only: reserved, 0 |
+| 26 | sbyte | **subX** (UOHD, standalone High Seas only) |
 | 27 | sbyte | **subY** |
 | 28–29 | uint16 | **Model ID** (0 = draw from art; 1–3 reserved for retired cube/sphere/barrel) |
 | 30 | byte | **Fine facing** (`0xFF` = none) |
 
-The extension applies only to standalone 0xF3. The 0xF3 entries inside 0xF7 bundles keep the standard 26 bytes.
+- **Stygian Abyss:** 24 bytes, offsets 0–23. It never carries the UOHD fields.
+- **High Seas, standalone:** 26 bytes, or 31 with the UOHD fields.
+- **High Seas, inside `0xF7`:** 26 bytes in every framing. A `0xF7` reader can't size a longer record, so the UOHD fields aren't sent.
+
+A reader without the fields takes sub-position 0, model 0 and fine facing `0xFF`.
+
+### Engine discrepancies the shared codec settles
+
+These were found while writing `ClassicWire`. All four engines (`ClassicUO`, `ServUO`, `ModernUO` and `Godot-Ultima-Online`) now consume `ClassicWire`.
+
+- **ServUO pre-6017 `0x08`:** `DropReq` read a grid byte at offset 10 and the container serial at 11–14. The 14-byte form has no grid byte, so the serial is at 10–13.
+- **ClassicUO Stygian Abyss `0xF3`:** `UpdateItemSA` always read the High Seas word at offset 24. A 24-byte packet ends at offset 23, so the word must be read only in the High Seas form.
+- **ModernUO `CreateWorldEntity` / `SendBatchEntities`:** `CreateWorldEntity` returned the buffer's length, not the bytes written, when the buffer already held a packet. `SendBatchEntities` took a single span before its loop and wrote every entity into it, then advanced past bytes it never wrote. Each bundled record needs its own span at the builder's current position and its own written length (26 bytes, without the UOHD fields).
 
 ### 0xFE Physics body state (uohd): 35 bytes (reserved)
 
@@ -241,12 +361,12 @@ The shape file describes each piece of art (SHAPES.md); this section is the part
 
 ## 7. Saves
 
-Items store their sub-position as two sbytes: ServUO `Item` version 16, ModernUO `Item` version 13. Older saves held a packed 16-grid byte, which is converted on load by `sub = clamp(round((v − 8) × 22 / 16), −11, +10)`, centre to centre. Mobiles don't persist a sub-position.
+Items store their sub-position as two sbytes: ServUO `Item` version 16, ModernUO `Item` version 13. Older saves held a packed 16-grid byte, which is converted on load by `sub = clamp(round((v − 8) × 22 / 16), −11, +10)`, rounding halves to even, centre to centre (`FineGrid.FromLegacySub16`). Mobiles don't persist a sub-position.
 
 ## 8. Client-side only (no wire fields)
 
 - **Art system:** which art draws a mobile (3D model, 16-direction sprite or classic sprite) is decided per mobile on the client, from the same position and facing. The options are under Options → Video → Character Art.
-- **Sub-tile movement option:** Options → General (and UOHD) → "Sub-tile movement", profile `SubTileMovement`, default on. Off, the player's own steps are classic: 8 directions, 22 units, tile centre to tile centre (`PlayerMobile.ClassicStep`). From off centre it takes one or two ordinary fine steps back onto a centre, so the servers see only legal section 3 steps. Other mobiles still move on the fine grid.
+- **Sub-tile movement option:** Options → General (and UOHD) → "Sub-tile movement", profile `SubTileMovement`, default on. Off, the player's own steps are classic: 8 directions, 22 units, tile centre to tile centre (`FineGrid.ClassicStep`). From off centre it takes one or two ordinary fine steps back onto a centre, so the servers see only legal section 3 steps. Other mobiles still move on the fine grid.
 - **Locomotion:** walk and run poses are phase-locked to Euclidean distance on this grid. Each clip's measured stride (in metres) is converted to tiles at 0.713 m per tile, and the poses are retimed for constant planted-foot speed (SKELETAL_RENDERER.md §5.4).
 
 ## 9. Not adopted from the earlier proposal

@@ -7,6 +7,16 @@
   <ItemGroup>
     <Compile Include="../../shared/shapes/*.cs" Link="Shared/Shapes/%(Filename)%(Extension)" />
     <Compile Include="../../shared/worldmodels/*.cs" Link="Shared/WorldModels/%(Filename)%(Extension)" />
+    <Compile Include="../../shared/movement/SwimPace.cs" Link="Shared/Movement/SwimPace.cs" />
+    <Compile Include="../../shared/movement/FineGrid.cs" Link="Shared/Movement/FineGrid.cs" />
+    <Compile Include="../../shared/movement/FineDirection.cs" Link="Shared/Movement/FineDirection.cs" />
+    <Compile Include="../../shared/movement/MoveTiming.cs" Link="Shared/Movement/MoveTiming.cs" />
+    <Compile Include="../../shared/movement/WaterSupport.cs" Link="Shared/Movement/WaterSupport.cs" />
+    <Compile Include="../../shared/movement/TileMovementSolver.cs" Link="Shared/Movement/TileMovementSolver.cs" />
+    <Compile Include="../../shared/movement/ClientSurfaceSolver.cs" Link="Shared/Movement/ClientSurfaceSolver.cs" />
+    <Compile Include="../../shared/movement/ClassicWireFields.cs" Link="Shared/Movement/ClassicWireFields.cs" />
+    <Compile Include="../../shared/movement/ClassicWire.cs" Link="Shared/Movement/ClassicWire.cs" />
+    <Compile Include="../../shared/movement/MovementPolicyWire.cs" Link="Shared/Movement/MovementPolicyWire.cs" />
     <Compile Include="../../shared/physics/SpherePhysics.cs" Link="Shared/Physics/SpherePhysics.cs" />
     <Compile Include="../../shared/physics/WorldPhysicsCollider.cs" Link="Shared/Physics/WorldPhysicsCollider.cs" />
     <Compile Include="../../shared/physics/CharacterJump.cs" Link="Shared/Physics/CharacterJump.cs" />
