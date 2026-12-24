@@ -685,7 +685,11 @@ statics, items and other multis. It checks two intermediate or final poses
 per straight step and four per turning step. At first contact it subdivides
 the remaining interval four times, moves to the last clear pose and stops.
 Touching a tile edge is legal. The silhouette excludes sails and the rudder.
-The shard checks both ends of a map wrap. Custom hulls retain stock fit tests.
+If the hull already overlaps shore, each sampled translation or turn must
+strictly reduce the area over dry tiles until the hull is afloat. Moving
+parallel to a bank with unchanged overlap is blocked. Statics, items and
+other multis still block recovery. The shard checks both ends of a map wrap
+and requires a clear arrival. Custom hulls retain stock fit tests.
 Passenger walking and map storage use the cardinal deck. The client
 derives local offsets from that deck, including in-progress walks, and
 applies one interpolated transform to the hull, fixtures, cargo and people.

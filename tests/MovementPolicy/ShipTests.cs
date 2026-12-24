@@ -40,6 +40,22 @@ public class ShipTests
     }
 
     [Fact]
+    public void ReverseThrustKeepsTheRudderIndependent()
+    {
+        var fleet = new Fleet();
+        fleet.Receive(new() { Flags = ShipFlags.Enabled });
+        fleet.Receive(new() { Boat = 1, Tiller = 2, Pilot = 7, Flags = ShipFlags.Active });
+        fleet.ControlKeys(false, true, 0);
+        Assert.Equal((Helm.Manual, 1), (fleet.Sent, fleet.Value));
+        fleet.ControlKeys(false, true, -1);
+        Assert.Equal((Helm.Manual, 0), (fleet.Sent, fleet.Value));
+        fleet.ControlKeys(false, true, 1);
+        Assert.Equal((Helm.Manual, 2), (fleet.Sent, fleet.Value));
+        fleet.ControlKeys(false, false, 0);
+        Assert.Equal((Helm.Manual, 4), (fleet.Sent, fleet.Value));
+    }
+
+    [Fact]
     public void OppositeKeyWinsWhenBothKeysOverlap()
     {
         var fleet = new Fleet();
@@ -140,6 +156,50 @@ public class ShipTests
             {
                 Assert.True(hull.Left(y) >= -ShipHull.Radius && hull.Right(y) <= ShipHull.Radius);
             }
+        }
+    }
+
+    [Fact]
+    public void ShoreOverlapMeasuresFractionalCoverageWithinOneTile()
+    {
+        var hull = new ShipHull();
+        hull.Place(4, -4, 0, 0, 0);
+        Assert.Equal(1, hull.OverlapArea(1, 0), 10);
+        Assert.Equal(0, hull.OverlapArea(2, 0), 10);
+        hull.Place(4, -4, -.1, 0, 0);
+        Assert.Equal(1, hull.Right(0));
+        Assert.Equal(.9, hull.OverlapArea(1, 0), 10);
+        Assert.Equal(.1, hull.OverlapArea(-2, 0), 10);
+    }
+
+    [Theory]
+    [InlineData(4, -4)]
+    [InlineData(4, -5)]
+    [InlineData(5, -5)]
+    public void TileOverlapPreservesHullAreaAcrossHeadingsAndOffsets(int hold, int tiller)
+    {
+        var hull = new ShipHull();
+        double Area()
+        {
+            double sum = 0;
+            for (int y = -ShipHull.Radius; y <= ShipHull.Radius; ++y)
+            {
+                for (int x = hull.Left(y); x <= hull.Right(y); ++x)
+                {
+                    double area = hull.OverlapArea(x, y);
+                    Assert.InRange(area, 0, 1 + 1e-12);
+                    sum += area;
+                }
+            }
+            return sum;
+        }
+
+        hull.Place(hold, tiller, 0, 0, 0);
+        double expected = Area();
+        for (int heading = 0; heading < 3600; heading += ShipFrame.TurnStep)
+        {
+            hull.Place(hold, tiller, -.63, .27, heading);
+            Assert.Equal(expected, Area(), 9);
         }
     }
 
