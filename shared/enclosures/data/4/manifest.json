@@ -106,10 +106,10 @@
     {
       "x": 257,
       "y": 1131,
-      "sha256": "65CDD714B71344F462B21F36AB190A484AD9401119F65E083C1188FCA2985718",
-      "bytes": 462,
+      "sha256": "E0DEF52996C3CED4F06ED5D53AEC633951DE14CA7622E160BAC0A5B5681E432D",
+      "bytes": 451,
       "rooms": 1,
-      "boxes": 79
+      "boxes": 77
     },
     {
       "x": 257,
@@ -122,9 +122,9 @@
     {
       "x": 302,
       "y": 391,
-      "sha256": "8F44ECA65369083A7660847169A85C3A4B6345DC638B78C7DADADD1DC1D05490",
-      "bytes": 1896,
-      "rooms": 16,
+      "sha256": "C9417F90BA3BE98E3D4573C8E9777CF590156A4BE9F3A596C99F351F58DA5F17",
+      "bytes": 1855,
+      "rooms": 11,
       "boxes": 382
     },
     {
@@ -186,10 +186,10 @@
     {
       "x": 643,
       "y": 1215,
-      "sha256": "958250429DCAFED049820F564CD49FAB36759A168D46C291F0CD0AB9E585962B",
-      "bytes": 34357,
-      "rooms": 308,
-      "boxes": 6364
+      "sha256": "DC2DD0565114D59275795361886736DB54EC93871E0A49634CE94BAD530DAC86",
+      "bytes": 33263,
+      "rooms": 295,
+      "boxes": 6169
     },
     {
       "x": 684,
@@ -320,10 +320,10 @@
       "boxes": 7
     }
   ],
-  "totalBytes": 60998,
-  "totalBoxes": 11535,
-  "totalRooms": 397,
+  "totalBytes": 59852,
+  "totalBoxes": 11338,
+  "totalRooms": 379,
   "totalColumns": 36979,
-  "seconds": 11.5927403,
+  "seconds": 12.5010075,
   "peakWorkingSet": 0
 }

@@ -18,10 +18,10 @@
     {
       "x": 79,
       "y": 1642,
-      "sha256": "796224D2C258A5C0A79B77DAF731C164758983DD4CFFD700BEF865444E46F718",
-      "bytes": 1080,
+      "sha256": "DCA9978597ABE0530736CF2BC4DF1546F1D1D7CC092E31B320823B4DB03BB185",
+      "bytes": 1103,
       "rooms": 8,
-      "boxes": 211
+      "boxes": 214
     },
     {
       "x": 80,
@@ -58,10 +58,10 @@
     {
       "x": 155,
       "y": 1755,
-      "sha256": "1C066DB0CB1EE23684D83F74B5D4A0C97C98150365241D24A2DAB45498C293CE",
-      "bytes": 385,
+      "sha256": "926CE85911467CA8EA29DEFAEBFF111FF2A08B6822A1984A5E94A9A7DA608388",
+      "bytes": 370,
       "rooms": 1,
-      "boxes": 70
+      "boxes": 67
     },
     {
       "x": 156,
@@ -122,10 +122,10 @@
     {
       "x": 375,
       "y": 1920,
-      "sha256": "292BF4151BEA8BCD35A1660D85D82A26F8D00AA7D7D8BBE267E8CE2C1FFEEBEA",
-      "bytes": 2413,
+      "sha256": "F3AB430288016B7C5544871EDA61E1E88D7F76D615FF73AF0F80207ACB891124",
+      "bytes": 2402,
       "rooms": 4,
-      "boxes": 521
+      "boxes": 519
     },
     {
       "x": 377,
@@ -154,18 +154,18 @@
     {
       "x": 385,
       "y": 1888,
-      "sha256": "8FC6233F1E0B321D9F2B0BE020DC0932A49DC12DE60047B68A51DC3B063113C5",
-      "bytes": 650,
+      "sha256": "2204AA54849655133C6E1B742C631D41CE72E75E46FA1ECFE1D80FA723C70AF9",
+      "bytes": 624,
       "rooms": 1,
-      "boxes": 171
+      "boxes": 164
     },
     {
       "x": 405,
       "y": 1942,
-      "sha256": "CE98BD9070272366784252C118EACB1ED6AD3D9256342896E27A533EEC49F92D",
-      "bytes": 485,
+      "sha256": "21C2C50D3717DC167146BCACE3EC7DBEC1D1FCDF3111608A8F281F81D22A0053",
+      "bytes": 469,
       "rooms": 1,
-      "boxes": 124
+      "boxes": 120
     },
     {
       "x": 398,
@@ -234,10 +234,10 @@
     {
       "x": 900,
       "y": 515,
-      "sha256": "DE13A9CD6CB153B0E1BF12EF86CA0A56041E05A9F1EBFA971D2B141D2F7D7085",
-      "bytes": 14918,
-      "rooms": 241,
-      "boxes": 3069
+      "sha256": "BC18BC849EEE25907887BAB7725EB81C1E289910C35443A6D369CDCBB90F9F62",
+      "bytes": 14664,
+      "rooms": 240,
+      "boxes": 3014
     },
     {
       "x": 907,
@@ -274,18 +274,18 @@
     {
       "x": 944,
       "y": 514,
-      "sha256": "066E1E7CBACDD6C0798D592FE86062C4D36A770BE68BD6BED91888FE7A9EC347",
-      "bytes": 4463,
+      "sha256": "F9171D12F41FBA66723F1748FDFF20CF28AE157F609514C9C085C793F836580F",
+      "bytes": 4328,
       "rooms": 9,
-      "boxes": 928
+      "boxes": 902
     },
     {
       "x": 967,
       "y": 518,
-      "sha256": "E99566DB74479C5723E750FE8BE444DDFDC8CD26CAA17D30AD278E312D89E67E",
-      "bytes": 8489,
-      "rooms": 39,
-      "boxes": 1856
+      "sha256": "F661571E394A636476D426C2A36D1AFF521E0907194EF15994687D22B262AA5A",
+      "bytes": 8439,
+      "rooms": 36,
+      "boxes": 1859
     },
     {
       "x": 1049,
@@ -450,10 +450,10 @@
     {
       "x": 1807,
       "y": 1783,
-      "sha256": "7924A78E40989596756A6BD1E47803D6AF90DA75CBBD6C6C6D771C2B712D76CA",
-      "bytes": 8891,
+      "sha256": "9E2703BE096D1321FB928CC4F161BE393DD54789FE9AAE56392DA7258E1F81B9",
+      "bytes": 8949,
       "rooms": 73,
-      "boxes": 1827
+      "boxes": 1842
     },
     {
       "x": 1852,
@@ -530,10 +530,10 @@
     {
       "x": 2017,
       "y": 1290,
-      "sha256": "BC11521B92AD49E0475C6989355A41449F4623BA2805E717D245DAFE33E174B8",
-      "bytes": 2327,
+      "sha256": "D47B4444F4E1462EA2FF0CC63325B4B720F885083B93482F848D81F8E0BDC814",
+      "bytes": 2326,
       "rooms": 10,
-      "boxes": 458
+      "boxes": 457
     },
     {
       "x": 2044,
@@ -562,10 +562,10 @@
     {
       "x": 2098,
       "y": 385,
-      "sha256": "1B38838EDBD0DA0A22DB9C45A65AC6DA8D2A558A7F317846413DC6355AFC6534",
-      "bytes": 601,
+      "sha256": "79B87660D7C4F96B2837DD9AF3806613706E5FEC0495DC3C3D26E220CC0503EC",
+      "bytes": 597,
       "rooms": 1,
-      "boxes": 101
+      "boxes": 100
     },
     {
       "x": 2100,
@@ -578,10 +578,10 @@
     {
       "x": 2339,
       "y": 1121,
-      "sha256": "BA728675581636C9AD5B24694788C5E579B2C3C2458132FF3E0B6D1A5FECB3E9",
-      "bytes": 3992,
-      "rooms": 69,
-      "boxes": 743
+      "sha256": "25DB84F5FB7CFC1C56995D5C0F973315AA87705D0B1E9FF4D574D1850A651321",
+      "bytes": 3931,
+      "rooms": 66,
+      "boxes": 736
     },
     {
       "x": 2303,
@@ -616,10 +616,10 @@
       "boxes": 3
     }
   ],
-  "totalBytes": 76785,
-  "totalBoxes": 15172,
-  "totalRooms": 626,
+  "totalBytes": 76293,
+  "totalBoxes": 15087,
+  "totalRooms": 619,
   "totalColumns": 38813,
-  "seconds": 9.7748485,
+  "seconds": 8.8028673,
   "peakWorkingSet": 0
 }
