@@ -23,6 +23,24 @@ public class RemoteWalkTests
     }
 
     [Fact]
+    public void BackpedalIsOneStrideWithoutAnyTurns()
+    {
+        for (byte facing = 0; facing < FineDirection.Count; facing++)
+        for (int distance = 1; distance <= FineGrid.UnitsPerTile; distance++)
+        {
+            var from = new RemotePose(100, 200, 3, -8, 10, facing);
+            byte travel = MovementPolicyWire.TravelFacing(facing, true);
+            Assert.Equal((facing + 8) & 15, travel);
+            var step = FineGrid.Advance(from.SubX, from.SubY, travel, distance);
+            var to = new RemotePose(100 + step.TileDX, 200 + step.TileDY, 3, step.SubX, step.SubY, facing);
+            var walk = new RemoteWalk(from, to, false);
+            Assert.Equal(1, walk.Count);
+            Assert.Equal(to, walk[0]);
+            Assert.Equal(distance, walk.DistanceAt(0));
+        }
+    }
+
+    [Fact]
     public void TurnsKeepTheirOwnOffsetsAndFacing()
     {
         var from = new RemotePose(11, 20, 3, 9, 3, 0);

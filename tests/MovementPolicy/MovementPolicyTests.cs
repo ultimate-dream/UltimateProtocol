@@ -4,11 +4,13 @@ using Xunit;
 public class MovementPolicyTests
 {
     [Theory]
-    [InlineData(false, 0)]
-    [InlineData(true, 1)]
-    public void PolicyUsesBitZero(bool enabled, byte flags)
+    [InlineData(false, 2)]
+    [InlineData(true, 3)]
+    public void BackpedalAndFractionalMovementAreIndependent(bool enabled, byte flags)
     {
         Assert.Equal(flags, MovementPolicyWire.Encode(enabled));
+        Assert.True(MovementPolicyWire.AllowsBackpedal(flags));
+        Assert.False(MovementPolicyWire.AllowsBackpedal((byte)(flags & 1)));
         Assert.Equal(enabled, MovementPolicyWire.AllowsSubTileMovement(flags));
         Assert.Equal(enabled, MovementPolicyWire.AllowsSubTileMovement((byte)(flags | 0xFE)));
     }

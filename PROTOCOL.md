@@ -62,6 +62,7 @@ The new sub-position is `sub + d` per axis.
 
 The grid, headings, step deltas and timing are implemented once in `shared/movement/` (`FineGrid`, `FineDirection`, `MoveTiming`).
 - **Turning:** a request whose direction differs from the current fine facing only turns, as in classic UO.
+- **Walking backward** keeps the requested facing for turns, timing and replication. For a stride, compute the displacement and check collisions using `d XOR 8`. The reverse bit belongs only to the request. Observers use the signed position change and unchanged facing to interpolate the stride.
 
 Client prediction and the servers use these exact formulas.
 
@@ -103,7 +104,7 @@ nothing.
 | Offset | Type | Field |
 | :--- | :--- | :--- |
 | 0 | byte | `0x02` |
-| 1 | byte | Legacy direction (`fineDir >> 1`), bit 0x80 = running |
+| 1 | byte | Legacy direction (`fineDir >> 1`), 0x80 = running, 0x40 = walking backward when advertised |
 | 2 | byte | Sequence |
 | 3–6 | uint32 | Fast-walk key |
 | 7 | byte | **Step size**: fine units, 1..22 |
@@ -156,8 +157,10 @@ shards can still use explicitly configured framing.
 
 After the framing offer and before the initial character list, the server sends
 `BF 00 06 00 86 <flags>`. Bit 0 of the flags byte allows
-fractional steps and odd (16-way) headings for players. Other bits are reserved.
-The current bytes are `01` when enabled and `00` for whole-tile movement.
+fractional steps and odd (16-way) headings for players. Bit 1 allows walking
+backward in either movement mode. Other bits are reserved. The current bytes
+are `03` for fractional movement and `02` for whole-tile movement. Clients
+must omit the reverse bit for older offers (`00`, `01`) and standard shards.
 The policy applies to the connection and leaves the UOHD packet layouts intact.
 A client that receives a legacy framing offer without this policy retains its
 existing movement preference. A new client resets the policy on reconnect.
