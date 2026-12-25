@@ -12,6 +12,7 @@
     <Compile Include="../../shared/movement/FineObstacleSteering.cs" />
     <Compile Include="../../shared/movement/MovementPolicyWire.cs" />
     <Compile Include="../../shared/movement/ClassicWireFields.cs" />
+    <Compile Include="../../shared/movement/FixtureWire.cs" />
     <Compile Include="../../shared/movement/ClassicWire.cs" />
     <Compile Include="../../shared/ships/ShipFrame.cs" />
     <Compile Include="../../shared/ships/ShipClientTrack.cs" />

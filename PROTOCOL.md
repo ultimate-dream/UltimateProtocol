@@ -375,6 +375,26 @@ update range. The packets are unchanged; only the ranges differ.
   which covers them; multis add half their size, up to 39.
 - Room tables (section 11) go out as far as items, plus the light margin.
 
+### Distant fixtures (0xBF / 0x0089, version 1)
+
+ClassicUO requests extra scenery while flying or using perspective. It sends
+`view:far` via the animation request (0x12, selector 0xC7) on entry and every
+5 seconds, and `view:near` on exit. A subscription expires after 12 seconds
+without renewal. ModernUO and ServUO send only visible ground doors, lights
+and signs within 252 tiles, including a margin beyond the 240-tile horizon.
+Mobile, inventory and interaction ranges stay unchanged.
+
+Each batch begins with `BF`, the total byte length (u16), `00 89`, version
+(u8) and map ID (u8). The rest is 1–128 standalone 31-byte extended
+`0xF3` item records. A zero graphic withdraws the corresponding distant
+fixture. Ignore stale maps and withdrawals for inventory or equipment.
+The two streams share item serials and overlap by six tiles so a nearby
+door stays present when the viewer moves away.
+
+The server checks tracked fixtures every 200 ms, scanning newly entered
+strips of land as the viewer moves and refreshing one 16-tile strip per
+tick for newly placed objects. A steady view sends no unchanged records.
+
 ## 6. Shapes and footprints
 
 The shape file describes each piece of art (SHAPES.md); this section is the part the protocol depends on, its footprints. Impassable items whose base doesn't fill their tile (walls, posts, trees, statues) list the fine cells they stand on. `shared/shapes/shapes.jsonl` is generated from the art by `task shapes`; `shared/shapes/shapes.overrides.jsonl` holds hand fixes. `task shared:sync` ships both to all three codebases.
