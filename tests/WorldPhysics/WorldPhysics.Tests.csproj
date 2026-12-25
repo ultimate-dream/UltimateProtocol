@@ -19,6 +19,8 @@
     <Compile Include="../../shared/movement/MovementPolicyWire.cs" Link="Shared/Movement/MovementPolicyWire.cs" />
     <Compile Include="../../shared/physics/SpherePhysics.cs" Link="Shared/Physics/SpherePhysics.cs" />
     <Compile Include="../../shared/physics/WorldPhysicsCollider.cs" Link="Shared/Physics/WorldPhysicsCollider.cs" />
+    <Compile Include="../../shared/physics/FlightWire.cs" Link="Shared/Physics/FlightWire.cs" />
+    <Compile Include="../../shared/physics/CreatureFlight.cs" Link="Shared/Physics/CreatureFlight.cs" />
     <Compile Include="../../shared/physics/CharacterJump.cs" Link="Shared/Physics/CharacterJump.cs" />
     <Compile Include="../../shared/physics/GableFill.cs" Link="Shared/Physics/GableFill.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.10.0" />

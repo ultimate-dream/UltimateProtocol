@@ -158,8 +158,10 @@ shards can still use explicitly configured framing.
 After the framing offer and before the initial character list, the server sends
 `BF 00 06 00 86 <flags>`. Bit 0 of the flags byte allows
 fractional steps and odd (16-way) headings for players. Bit 1 allows walking
-backward in either movement mode. Other bits are reserved. The current bytes
-are `03` for fractional movement and `02` for whole-tile movement. Clients
+backward in either movement mode. Bit 2 allows creature flight. Bit 3 offers
+high flight when bit 2 is set. Other bits are reserved. With flight off the
+bytes are `03` for fractional movement and `02` for whole-tile movement.
+With flight on they are `0F` and `0E` (`07` and `06` on older servers). Clients
 must omit the reverse bit for older offers (`00`, `01`) and standard shards.
 The policy applies to the connection and leaves the UOHD packet layouts intact.
 A client that receives a legacy framing offer without this policy retains its
@@ -565,6 +567,69 @@ stays fixed in world coordinates during flight. The server rechecks clearance
 and support at touchdown, so a departing boat cannot leave a rider standing
 over open water. On foot, a jump can also land on exposed water, including
 below the takeoff point.
+
+### Creature flight (0xBF / 0x0088, versions 1 and 2)
+
+Restart after setting `"movement.flightEnabled": "True"` in the settings of
+ModernUO's `Distribution/Configuration/modernuo.json` or `FlightEnabled=true`
+in ServUO's `Config/Movement.cfg`. Both servers default to off. This setting
+is independent of walking and sailing. It leaves the racial gargoyle toggle
+and the version 4 jump format unchanged.
+
+Jump in ClassicUO while in a winged body to take off. The shared
+`FlightWire.HasWings` list checks the current body, including Polymorph.
+The shard rejects an invalid takeoff with a zero-tick jump reply. After
+acceptance ClassicUO shows the flight gump. Left and Right bank into turns,
+Down pulls up and Up dives. The blue sky and green ground rotate behind a
+fixed wing marker. A climb lowers airspeed and a dive increases it. A
+level glide tends toward 4 tiles/s, with a minimum of 2 in a steep climb.
+Holding Space flaps toward 8.5 tiles/s in level flight. The fastest powered
+dive reaches 9.8 tiles/s. Releasing the keys levels the wings and returns
+to a forward glide with a gradual descent.
+Escape brakes and lands. A low dive or an unpowered glide also slows
+before contact over a verified support. The classic ground controls
+resume at touchdown.
+
+Client commands use the animation request (0x12, selector 0xC7). Clients
+supporting both frame versions send `fly2` when the shard offers high flight.
+This raises the absolute ceiling to Z 240. The original `fly` request retains
+the Z 110 ceiling on all shards. Takeoff requires 20 Z of clearance.
+The first two beats leave the feet planted for the crouch. The next
+three lift the flyer by 6, 8 and 6 Z respectively.
+During flight `fly:NN` supplies
+two decimal digits on input changes and every 250 ms. Left, Up, Down,
+Right and Flap use bits 0 through 4 respectively. Value 32 alone requests
+landing. The server clears held controls after 750 ms of silence and
+starts landing after 3 seconds. The server advances every 100 ms,
+sweeps the body against terrain and structures and applies movement
+and region rules. Ground walk packets are blocked in flight. A blocked
+descent can continue level over an obstacle. At a wall the flyer can
+bank away or climb in place. A rejected landing resumes flapping and
+allows steering again. Loss of form, a blocked timeout landing, world
+saves and disconnects still use the last safe ground position.
+
+A state frame is 24 bytes, big endian. After `BF 00 18 00 88` come version
+(u8), mobile serial (u32), absolute fine X and Y (two i32), world Z (one byte),
+fine facing (u8), speed in tenths of a tile per second (u8), roll and pitch
+in degrees (two i8), and flags (u8, bit 0 active, bit 1 flapping). The
+server sends frames to the pilot and nearby observers. The final frame
+clears both flags and includes the landing position, centered when
+fractional walking is off. Other clients still receive normal mobile
+movement. Flight never takes a client-supplied position or velocity.
+
+Version 1 encodes signed Z from −128 through 127, including all landings.
+Version 2 encodes unsigned Z from 128 through 240 on active frames only.
+The server switches back to version 1 on descent through Z 127. Ordinary
+mobile updates cap airborne Z at 110 to leave headroom in the signed-byte
+world. Flight collision checks, camera tracking and item releases use the
+full altitude from the flight simulation.
+
+During flight, a ground drop (`0x08`, target `0xFFFFFFFF`) releases the
+held item at the flyer's current fine position. The shard ignores the
+clicked destination and applies the normal drop callbacks. The launch
+velocity is the last unrounded flight displacement scaled from a 100 ms
+flight step to a 50 ms body step, including vertical motion. Drops onto
+containers, items and mobiles follow the ordinary targeting rules.
 
 ### World clock (`0xBF`, subcommand `0x0084`, version 1)
 
