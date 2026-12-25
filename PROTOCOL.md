@@ -315,9 +315,13 @@ These were found while writing `ClassicWire`. All four engines (`ClassicUO`, `Se
 - **ClassicUO Stygian Abyss `0xF3`:** `UpdateItemSA` always read the High Seas word at offset 24. A 24-byte packet ends at offset 23, so the word must be read only in the High Seas form.
 - **ModernUO `CreateWorldEntity` / `SendBatchEntities`:** `CreateWorldEntity` returned the buffer's length, not the bytes written, when the buffer already held a packet. `SendBatchEntities` took a single span before its loop and wrote every entity into it, then advanced past bytes it never wrote. Each bundled record needs its own span at the builder's current position and its own written length (26 bytes, without the UOHD fields).
 
-### 0xFE Physics body state (uohd): 35 bytes (reserved)
+### 0xFE Physics body state (uohd): 35 bytes
 
-The concrete `Sphere`, `Cube`, and `PhysicsBarrel` items and their active `0xFE` simulation loop were retired. Packet framing and `BodyShape` numeric IDs are preserved so dynamic rigid-body items can be reintroduced cleanly in the future; clients accept and ignore `0xFE` without simulating retired bodies.
+ModernUO and ServUO send this snapshot after the ordinary world item. ClassicUO
+matches the serial and advances the same fixed-point simulation. The server
+owns the item's location and sends corrections on impacts, at rest and during
+motion. Item pickup or removal ends the simulation. No client message can
+assign a body position or velocity.
 
 | Offset | Type | Field |
 | :--- | :--- | :--- |
@@ -325,11 +329,31 @@ The concrete `Sphere`, `Cube`, and `PhysicsBarrel` items and their active `0xFE`
 | 1–4 | uint32 | Item serial |
 | 5–28 | int32 × 6 | X, Y, Z, VX, VY, VZ in physics units (velocities per 50 ms tick) |
 | 29 | byte | Flags: 1 grounded, 2 asleep, 4 upright |
-| 30 | byte | Shape: 0 sphere, 1 box, 2 barrel |
+| 30 | byte | Shape 0 sphere, 1 box, 2 barrel, 7 cube gift, 8 long gift, 9 tall gift |
 | 31–32 | uint16 | Yaw (65536 = one turn) |
 | 33–34 | int16 | Yaw rate per tick |
 
 Physics units are fixed-point tiles with **One = 90112 per tile** (22 × 4096), so a fine unit is exactly 4096 and a body's sub-position is `floor(offset / 4096)`. Positions are relative to tile centres (`tile × One`). Sines use their own scale, `TrigOne = 65536` (`shared/physics/SpherePhysics.cs`).
+
+The body origin is the bottom centre. Yaw runs from east toward south.
+Shapes 3 through 6 belong to fireworks and are invalid in this packet.
+Ordinary airborne drops keep their existing art and use a rolling sphere
+for contacts. Wrapped gifts have separate box footprints and can be kicked
+after coming to rest.
+
+| Item | Graphic | Hue | Length × width × height in tiles |
+| --- | --- | --- | --- |
+| `PhysicsGiftCube` | 0x46A2 | 0x21 | 0.75 × 0.75 × 0.75 |
+| `PhysicsGiftLong` | 0x46A5 | 0x48F | 1.10 × 0.60 × 0.45 |
+| `PhysicsGiftTall` | 0x46A6 | 0x53 | 0.60 × 0.60 × 1.00 |
+
+Coal (`0x19B9`, hue `0x965`) uses sphere contacts. A stack travels as one
+world item until its first floor impact. The server retains the original
+serial for one rock, creates one item for each remaining unit and sends the
+individual world records and body snapshots. This works for drops on foot
+and in flight. The ground drop limit is 100 rocks per release. If splitting
+would exceed the shard's 256 moving bodies, the stack stays whole and keeps
+its full amount.
 
 ### Items and light sources: sent from further away
 
