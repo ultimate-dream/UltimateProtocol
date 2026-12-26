@@ -4,6 +4,127 @@ using Xunit;
 
 public class ShipTests
 {
+    [Theory]
+    [InlineData(0, 35)]
+    [InlineData(4, 35)]
+    [InlineData(8, 32)]
+    [InlineData(12, 32)]
+    [InlineData(16, 30)]
+    [InlineData(20, 30)]
+    public void SailSettingsSetHullPaceAcrossTileBoundaries(int northID, int full)
+    {
+        foreach (var (setting, tenths) in new[]
+        {
+            (SailSetting.Slow, 10), (SailSetting.Cruise, 20), (SailSetting.Full, full)
+        })
+        {
+            var previous = new ShipFrame { X = ShipFrame.Tile / 2 - 100, Heading = 450 };
+            var next = previous;
+            next.Advance(ManualHelm.Throttle(setting, northID), 0, 0, out int dx, out int dy);
+            Assert.Equal(1, dx);
+            Assert.Equal(tenths, ManualHelm.GroundSpeed(previous, next, dx, dy, out var motion));
+            Assert.Equal(ShipMotion.Ahead, motion);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0, ShipMotion.Stopped)]
+    [InlineData(0, 0, 45, ShipMotion.Turning)]
+    [InlineData(1, 0, 45, ShipMotion.Ahead)]
+    [InlineData(-1, 0, 45, ShipMotion.Astern)]
+    [InlineData(0, -1, 45, ShipMotion.Port)]
+    [InlineData(0, 1, 45, ShipMotion.Starboard)]
+    public void MotionUsesCommittedDisplacementRelativeToTheBow(int thrust, int side, int yaw, ShipMotion expected)
+    {
+        var previous = new ShipFrame { Heading = 2610 };
+        var next = previous;
+        next.Advance(thrust, side, yaw, out int dx, out int dy);
+        int speed = ManualHelm.GroundSpeed(previous, next, dx, dy, out var motion);
+        Assert.Equal(expected, motion);
+        Assert.Equal(thrust == 0 && side == 0 ? 0 : 20, speed);
+    }
+
+    [Fact]
+    public void SailInstrumentsAreOptInAndValidateTheExtendedManifest()
+    {
+        var s = new ShipSnapshot
+        {
+            Boat = 2, Tiller = 8, Flags = ShipFlags.Active, Sail = SailSetting.Full, Speed = 32, Motion = ShipMotion.Port
+        };
+        for (uint i = 0; i < ShipSnapshot.MaxMembers; i++) s.Members.Add(i + 1);
+        var old = ShipClientMath.TryDecodeSnapshot(s.Encode()[5..]);
+        Assert.False(old.HasSailTelemetry);
+        Assert.Equal(SailSetting.Cruise, old.Sail);
+        Assert.Equal(s.Members, old.Members);
+        s.HasSailTelemetry = true;
+        var bytes = s.Encode();
+        var decoded = ShipClientMath.TryDecodeSnapshot(bytes[5..]);
+        Assert.True(decoded.HasSailTelemetry);
+        Assert.Equal(SailSetting.Full, decoded.Sail);
+        Assert.Equal(32, decoded.Speed);
+        Assert.Equal(ShipMotion.Port, decoded.Motion);
+        Assert.Equal(s.Members, decoded.Members);
+        Assert.Null(ShipSnapshot.Decode(bytes[5..^3]));
+        bytes[34] = 6;
+        Assert.Null(ShipSnapshot.Decode(bytes[5..]));
+        bytes[34] = (byte)ShipMotion.Port;
+        bytes[32] = 3;
+        Assert.Null(ShipSnapshot.Decode(bytes[5..]));
+        Assert.False(ShipSnapshot.Valid(Helm.SetSail, 3));
+        Assert.False(ShipSnapshot.Valid(Helm.SetSail, -1));
+        Assert.False(ShipSnapshot.Valid(Helm.Instruments, 1));
+        Assert.True(ShipSnapshot.Valid(Helm.Instruments, 0));
+    }
+
+    [Fact]
+    public void AManualRudderTapSumsToOneTurnStepAndDecaysToRest()
+    {
+        var helm = new ManualHelm();
+        var frame = new ShipFrame { Heading = 3590 };
+        int Step(int turn) => helm.Advance(ref frame, 0, 0, turn, false, out _, out _);
+        Assert.Equal(21, Step(ShipFrame.TurnStep));
+        Assert.True(helm.Turning);
+        Assert.Equal(15, Step(0));
+        Assert.Equal(9, Step(0));
+        Assert.False(helm.Turning);
+        Assert.Equal(35, frame.Heading);
+        Assert.Equal(0, Step(0));
+        Assert.Equal(0, frame.X);
+        Assert.Equal(0, frame.Y);
+    }
+
+    [Fact]
+    public void TakingOverAnExistingCoursePreservesCruisingSpeed()
+    {
+        var frame = new ShipFrame { Heading = 900 };
+        var helm = new ManualHelm(frame.Heading, 1, 0);
+        helm.Advance(ref frame, 1, 0, 0, false, out _, out _);
+        Assert.Equal((int)Math.Round(ShipFrame.Tile / (double)ShipFrame.StepsPerTile), frame.X);
+        Assert.Equal(0, frame.Y);
+    }
+
+    [Fact]
+    public void AimingSettlesAtTheBearingAndMomentumTrailsTheBow()
+    {
+        var helm = new ManualHelm();
+        var frame = new ShipFrame();
+        for (int i = 0; i < 10; i++) helm.Advance(ref frame, 1, 0, 0, false, out _, out _);
+        int before = frame.X;
+        int yaw = helm.Advance(ref frame, 1, 0, 45, true, out int dx, out _);
+        double east = (frame.X - before) / (double)ShipFrame.Tile + dx;
+        Assert.InRange(east, .001, Math.Sin(yaw * Math.PI / 1800) / ShipFrame.StepsPerTile - .0001);
+        for (int i = 0; i < 10; i++)
+        {
+            helm.Advance(ref frame, 1, 0, 47 - frame.Heading, true, out _, out _);
+            Assert.InRange(frame.Heading, 0, 47);
+        }
+        Assert.Equal(47, frame.Heading);
+        Assert.False(helm.Turning);
+        var stop = frame;
+        helm.Advance(ref frame, 0, 0, 0, false, out _, out _);
+        Assert.Equal(stop, frame);
+    }
+
     [Fact]
     public void ShipNamesAreBoundedAndDoNotReplaceMovementState()
     {
