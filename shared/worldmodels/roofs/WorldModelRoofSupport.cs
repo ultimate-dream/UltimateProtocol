@@ -117,14 +117,74 @@ namespace ClassicUO.Game.WorldModels
 
         internal static WorldModel FitToRoof(GameObject wall, WorldModel source)
         {
-            if(!IsWallClass(ShapeOf(wall.Graphic))) return source;
+            bool roof=ShapeOf(wall.Graphic)?.Class==PieceClass.Roof;
+            if(roof?WorldGableFill.For(wall)==null:!IsWallClass(ShapeOf(wall.Graphic))) return source;
             var cache=Cached.GetOrCreateValue(wall);
             if(cache.Source==source&&Matches(cache,wall)) return cache.Result;
             cache.Visibility=VisibilityFor(wall);
             cache.Source=source;Stamp(cache,wall);
             cache.X=wall.X;cache.Y=wall.Y;cache.Z=wall.Z;
             cache.Extra=null;cache.OwnsGable=false;
+            if(roof)
+            {
+                cache.Extra=RoofEnd(wall,source,WorldGableFill.For(wall));
+                return cache.Result=source;
+            }
             return cache.Result=FillTo(wall,source,cache);
+        }
+
+        // The face closing a roof's open end over a lower roof (GableFill.RoofEnd), finished like the
+        // building's other gable: the wall at the far end of this row of the roof, else the nearest
+        // wall under its eaves.
+        private static WorldModel RoofEnd(GameObject roof,WorldModel source,GableFillResult fill)
+        {
+            int inward=fill.Thickness0==0?1:-1;
+            var (dx,dy)=fill.AlongY?(inward,0):(0,inward);
+            if((WallAlong(roof,dx,dy)??WallAlong(roof,dy,dx)??WallAlong(roof,-dy,-dx)) is not { } wall) return null;
+            bool plaster=WorldModelPlaster.IsGableCourse(wall.Graphic)||WorldModelPlaster.IsOpening(wall.Graphic)
+                ||SameName(wall.Graphic,WorldModelPlaster.EastWall);
+            var finish=plaster?default:NativeFinish(wall.Graphic,fill.AlongY);
+            if(!plaster&&finish.Model==null)
+            {
+                if(!WorldModelRenderer.TryGetLightGeometry(wall,out var model)) return null;
+                finish=MaterialCached(wall,model,Cached.GetOrCreateValue(wall));
+            }
+            var slab=Slab(fill.AlongY,fill.Thickness0,fill.Thickness1);
+            var sections=Sections(slab,new[]{new Cover(source,Vector3.Zero)},out bool alongY,out float low,out float high);
+            return GableSurface(roof,slab,fill.Crown,sections,alongY,low,high,finish);
+        }
+
+        // The first wall met from `roof`'s tile along its own row of roof, to one tile past its end.
+        private static GameObject WallAlong(GameObject roof,int dx,int dy)
+        {
+            for(int step=0;step<=RunReach;step++)
+            {
+                bool covered=false;GameObject wall=null;
+                for(var o=roof.World.Map.GetTile(roof.X+step*dx,roof.Y+step*dy,false);o!=null;o=o.TNext)
+                {
+                    if(!Structural(o)||Math.Abs(o.Z-roof.Z)>GableFill.Reach) continue;
+                    var shape=ShapeOf(o.Graphic);
+                    covered|=shape?.Class==PieceClass.Roof;
+                    if(shape?.Class is PieceClass.Wall or PieceClass.LowWall&&!IsWindow(o,shape)&&(wall==null||o.Z>wall.Z)) wall=o;
+                }
+                if(wall!=null) return wall;
+                if(!covered) return null;
+            }
+            return null;
+        }
+
+        // Two plain faces a tile long on both sides of a band across it.
+        internal static WorldModel Slab(bool alongY,float near,float far)
+        {
+            var vertices=new WorldModel.Vertex[8];
+            for(int i=0;i<8;i++)
+            {
+                float across=i<4?near:far,run=(i&1)*22,z=(i&2)*10;
+                var normal=(alongY?Vector3.UnitX:Vector3.UnitY)*(i<4?-1:1);
+                vertices[i]=new(alongY?new(across,run,z):new(run,across,z),normal,Color.White,new(run/22,z/20),0,0);
+            }
+            // Both faces wind outward, as in the packed models.
+            return new WorldModel(vertices,alongY?new ushort[]{0,2,1,1,2,3,4,5,6,5,7,6}:new ushort[]{0,1,2,1,3,2,4,6,5,5,6,7},0);
         }
         private static readonly Dictionary<ushort,StructuralShape> ShapeCache=new();
         private static StructuralShape ShapeOf(ushort graphic)
@@ -456,6 +516,19 @@ namespace ClassicUO.Game.WorldModels
         internal static bool TryGetLogWall(GameObject obj, ushort graphic, out WorldModel model)
         {
             model = null;
+            // 0090 carries both log elevations and the upright on one page.
+            // The freestanding 0093 post can be repacked away from the plates.
+            if (graphic is 0x0090 or 0x0096 or 0x0097 &&
+                WorldModelRenderer.TryGetGraphicGeometry(0x0090, out var corner))
+            {
+                int x = graphic == 0x0096 ? 0 : obj.X % LogChartPeriodInTiles;
+                int y = graphic == 0x0097 ? 0 : obj.Y % LogChartPeriodInTiles;
+                var key = (graphic, x + y * LogChartPeriodInTiles);
+                var corners = StraightLogWalls.GetValue(corner, static _ => new());
+                if (!corners.TryGetValue(key, out model))
+                    corners[key] = model = BuildLogCorner(corner, graphic, x, y);
+                if (model != null) return true;
+            }
             if (graphic is < 0x0091 or > 0x0099 or 0x0093 || !TryGetLogPlate(graphic, out var plate)) return false;
             bool alongY = LogBearing(graphic) == 0x0094;
             int phase = (alongY ? obj.Y : obj.X) % LogChartPeriodInTiles;
@@ -471,6 +544,60 @@ namespace ClassicUO.Game.WorldModels
                 model = AddLogPost(model, alongY, (min + max) * .5f);
             variants[(graphic, phase)] = model;
             return model != null;
+        }
+
+        internal static WorldModel BuildLogCorner(WorldModel corner, ushort graphic, int xPhase, int yPhase)
+        {
+            // The corner's original broad faces include transparent log-end
+            // notches. Continue the straight wall's opaque grain into the post,
+            // independently along each axis. Preserve the post and cap charts.
+            var post = LogCornerPart(corner, null);
+            if (post == null) return null;
+            foreach (bool alongY in new[] { false, true })
+            {
+                if (alongY ? graphic == 0x0097 : graphic == 0x0096) continue;
+                var arm = LogCornerPart(corner, alongY);
+                if (arm == null) return null;
+                var bounds = Bounds(arm);
+                var wall = WorldModelLogCabin.Build(arm, alongY,
+                    alongY ? bounds.Min.X : bounds.Min.Y, alongY ? bounds.Max.X : bounds.Max.Y,
+                    alongY ? yPhase : xPhase, false, endsInPost: true);
+                if (wall == null) return null;
+                post = AppendSamePage(wall, post);
+            }
+            return post;
+        }
+
+        private static WorldModel LogCornerPart(WorldModel corner, bool? alongY)
+        {
+            var vertices = new List<WorldModel.Vertex>();
+            var indices = new List<ushort>();
+            var remap = new Dictionary<ushort, ushort>();
+            for (int i = 0; i < corner.Indices.Length; i += 3)
+            {
+                var a = corner.Vertices[corner.Indices[i]];
+                // Role 1 is the pair of short slabs. The Y run is on the
+                // east side of the tile diagonal, the X run on the south.
+                bool? axis = null;
+                if (a.Role == 1)
+                {
+                    var sum = a.Position + corner.Vertices[corner.Indices[i + 1]].Position
+                        + corner.Vertices[corner.Indices[i + 2]].Position;
+                    axis = sum.X > sum.Y;
+                }
+                if (axis != alongY) continue;
+                for (int j = i; j < i + 3; j++)
+                {
+                    ushort source = corner.Indices[j];
+                    if (!remap.TryGetValue(source, out ushort index))
+                    {
+                        remap[source] = index = (ushort)vertices.Count;
+                        vertices.Add(corner.Vertices[source]);
+                    }
+                    indices.Add(index);
+                }
+            }
+            return indices.Count == 0 ? null : new WorldModel(vertices.ToArray(), indices.ToArray(), corner.Page, corner.ExactTile);
         }
 
         private static bool TryGetLogPlate(ushort graphic, out WorldModel plate)
@@ -545,6 +672,29 @@ namespace ClassicUO.Game.WorldModels
         private static WorldModel TryLogCrown(GameObject wall, WorldModel source, List<Cover> visible, Cache cache,
             GameObject owner)
         {
+            if (wall.Graphic == 0x0090 && WorldModelRenderer.TryGetGraphicGeometry(wall.Graphic, out var corner)
+                && corner.Page == source.Page && LogCornerPart(corner, null) is { } post)
+            {
+                // The post rises two Z above the logs. A single top profile
+                // across this L repeats the foot of the wall over one arm
+                // and can leave a notch beside the other. Continue each run
+                // in its neighbour's gable chart up to the roof on that arm.
+                var roof = RoofSections(source, visible, 22, out bool axis, out float left, out float right);
+                var cut = ClipBy(source, WithFaces(source, visible, roof, axis), axis, left, right);
+                if (!TopOfColumn(wall, true)) return cut;
+                var extension = Stacked(Empty(post), post, 22, roof, axis, left, right);
+                foreach (bool y in new[] { false, true })
+                {
+                    if (LogCornerPart(corner, y) is not { } arm) return null;
+                    var under = RoofSections(arm, visible, 20, out bool run, out float start, out float end);
+                    var grain = new Material(arm, 4, 12, y ? (ushort)0x0094 : (ushort)0x0095);
+                    if (run != y) return null;
+                    if (GableSurface(wall, arm, 20, under, run, start, end, grain, coveredOnly: true) is { } fill)
+                        extension = AppendSamePage(extension, fill);
+                }
+                if (extension.Indices.Length != 0) cache.Extra = extension;
+                return cut;
+            }
             ushort bearing = LogBearing(wall.Graphic);
             if (!TryGetLogPlate(wall.Graphic, out var plate)) return null;
             // The projected ends contain the source log outline and end grain. Sample the
@@ -631,7 +781,8 @@ namespace ClassicUO.Game.WorldModels
             bool native = finish.Model != null;
             var bounds = Bounds(source);
             float thickness = alongY ? bounds.Max.X - bounds.Min.X : bounds.Max.Y - bounds.Min.Y;
-            if (sections.Count == 0 || high - low < 21.9f || thickness < 1 || thickness > (native ? 12 : 8))
+            bool shortLogArm = wall?.Graphic == 0x0090 && finish.Graphic is 0x0094 or 0x0095;
+            if (sections.Count == 0 || high - low < (shortLogArm ? 12 : 21.9f) || thickness < 1 || thickness > (native ? 12 : 8))
                 return null;
 
             float roof = crown;
@@ -1329,44 +1480,6 @@ namespace ClassicUO.Game.WorldModels
             return true;
         }
 
-        private static WorldModel FillToShared(GameObject wall,WorldModel source,Cache cache)
-        {
-            var map=wall.World.Map;
-            var fill=WorldGableFill.For(wall);
-            if(fill==null) return source;
-            var drawn=new bool[fill.Roofs.Length];bool any=false;var covers=new List<Cover>();
-            for(int r=0;r<drawn.Length;r++)
-            {
-                var roof=fill.Roofs[r];int z=wall.Z+roof.Z;
-                for(var obj=map.GetTile(wall.X+roof.X,wall.Y+roof.Y,false);obj!=null;obj=obj.TNext)
-                    if(Structural(obj)&&obj.Z==z&&obj.Graphic==roof.Graphic)
-                    {
-                        bool visible=!HiddenRoof(obj);
-                        drawn[r]|=visible;
-                        if(visible&&WorldModelRenderer.TryGetLightGeometry(obj,out var model))covers.Add(new(model,new Vector3(roof.X*22,roof.Y*22,roof.Z)));
-                    }
-                any|=drawn[r];
-            }
-            if(!any) return source;
-            var material=MaterialCached(wall,source,cache);
-            var extra=covers.Count==0?Faces(fill,drawn,source,material):MeshFaces(source,covers,material);
-            if(extra==null) return source;
-            if(material.Model.Page==source.Page)
-            {
-                if(source.Vertices.Length+extra.Count>ushort.MaxValue) return source;
-                var vertices=new WorldModel.Vertex[source.Vertices.Length+extra.Count];
-                source.Vertices.CopyTo(vertices,0);extra.CopyTo(vertices,source.Vertices.Length);
-                var indices=new ushort[source.Indices.Length+extra.Count];
-                source.Indices.CopyTo(indices,0);
-                for(int i=0;i<extra.Count;i++) indices[source.Indices.Length+i]=(ushort)(source.Vertices.Length+i);
-                return new WorldModel(vertices,indices,source.Page);
-            }
-            if(extra.Count>ushort.MaxValue) return source;
-            var own=new ushort[extra.Count];for(int i=0;i<own.Length;i++) own[i]=(ushort)i;
-            cache.Extra=new WorldModel(extra.ToArray(),own,material.Model.Page);
-            return source;
-        }
-
         // The roofs drawn now within reach of the wall (not peeled, cut or hidden), at their registered
         // place relative to the wall.
         // A floor or flat roof (a walkable surface, not a sloped roof piece) resting on `wall`'s top.
@@ -1546,105 +1659,6 @@ namespace ClassicUO.Game.WorldModels
             internal float At(float u)=>Slope*u+Intercept;
         }
 
-        // The physical/shared fill owns eligibility. Visible contact follows
-        // actual mesh undersides, which can differ from the source-fit prism.
-        internal static List<WorldModel.Vertex> MeshFaces(WorldModel source,IReadOnlyList<Cover> roofs,Material material)
-        {
-            float crown=float.MinValue;foreach(var v in source.Vertices)crown=Math.Max(crown,v.Position.Z);
-            var bounds=Bounds(source);bool alongY=bounds.Max.Y-bounds.Min.Y>=bounds.Max.X-bounds.Min.X;
-            var maps=new[]{FaceMap.Find(material.Model,-1),FaceMap.Find(material.Model,1)};
-            maps[0]??=maps[1];maps[1]??=maps[0];if(maps[0]==null)return null;
-            float low=alongY?bounds.Min.Y:bounds.Min.X,high=alongY?bounds.Max.Y:bounds.Max.X;
-            float cross0=alongY?bounds.Min.X:bounds.Min.Y,cross1=alongY?bounds.Max.X:bounds.Max.Y;
-            float contact=Math.Max(1,cross1-cross0);
-            var output=new List<WorldModel.Vertex>();
-            for(int side=0;side<2;side++)
-            {
-                float across=side==0?cross0:cross1;
-                var sections=new List<RoofSection>();
-                foreach(var cover in roofs)
-                    for(int i=0;i<cover.Model.Indices.Length;i+=3)
-                    {
-                        var va=cover.Model.Vertices[cover.Model.Indices[i]];
-                        if(va.Normal.Z>=-.1f)continue;
-                        var a=va.Position+cover.Offset;var b=cover.Model.Vertices[cover.Model.Indices[i+1]].Position+cover.Offset;
-                        var c=cover.Model.Vertices[cover.Model.Indices[i+2]].Position+cover.Offset;
-                        float area=Cross(b-a,c-a);if(Math.Abs(area)<.001f)continue;
-                        float Across(Vector3 p)=>alongY?p.X:p.Y;
-                        float minCross=Math.Min(Across(a),Math.Min(Across(b),Across(c))),maxCross=Math.Max(Across(a),Math.Max(Across(b),Across(c)));
-                        float sample=Math.Clamp(across,minCross,maxCross);
-                        if(Math.Abs(sample-across)>contact+.01f)continue;
-                        Vector3 Point(float u,float cross)=>alongY?new(cross,u,0):new(u,cross,0);
-                        float u0=low,u1=high,sign=Math.Sign(area);
-                        // Register only across the wall thickness. Expanding all
-                        // triangle edges also borrowed higher tiles along the run.
-                        foreach(var edge in new[]{(a,b),(b,c),(c,a)})
-                        {
-                            float d0=sign*Cross(edge.Item2-edge.Item1,Point(u0,sample)-edge.Item1)+.001f;
-                            float d1=sign*Cross(edge.Item2-edge.Item1,Point(u1,sample)-edge.Item1)+.001f;
-                            if(d0<0&&d1<0){u1=u0;break;}
-                            if((d0<0)!=(d1<0))
-                            {
-                                float cut=u0+(u1-u0)*d0/(d0-d1);
-                                if(d0<0)u0=cut;else u1=cut;
-                            }
-                        }
-                        if(u1-u0<.001f)continue;
-                        float RoofZ(float u)
-                        {
-                            var p=Point(u,across);
-                            return a.Z+(Cross(p-a,c-a)*(b.Z-a.Z)+Cross(b-a,p-a)*(c.Z-a.Z))/area;
-                        }
-                        float z0=RoofZ(u0),z1=RoofZ(u1),slope=(z1-z0)/(u1-u0);
-                        sections.Add(new(u0,u1,slope,z0-slope*u0));
-                    }
-                var breaks=new List<float>();foreach(var s in sections)
-                {
-                    breaks.Add(s.Low);breaks.Add(s.High);
-                    if(Math.Abs(s.Slope)>1e-6f)
-                    {
-                        float cut=(crown-s.Intercept)/s.Slope;
-                        if(cut>s.Low+.001f&&cut<s.High-.001f)breaks.Add(cut);
-                    }
-                }
-                for(int i=0;i<sections.Count;i++)for(int j=i+1;j<sections.Count;j++)
-                {
-                    var a=sections[i];var b=sections[j];float delta=a.Slope-b.Slope;
-                    if(Math.Abs(delta)<1e-6f)continue;
-                    float cut=(b.Intercept-a.Intercept)/delta;
-                    if(cut>Math.Max(a.Low,b.Low)+.001f&&cut<Math.Min(a.High,b.High)-.001f)breaks.Add(cut);
-                }
-                SortBreaks(breaks);
-                var normal=alongY?new Vector3(side==0?-1:1,0,0):new Vector3(0,side==0?-1:1,0);
-                var map=maps[side].Value;
-                for(int k=0;k+1<breaks.Count;k++)
-                {
-                    float u0=breaks[k],u1=breaks[k+1];if(u1-u0<.001f)continue;
-                    float mid=(u0+u1)/2,best=float.PositiveInfinity;RoofSection? chosen=null;
-                    foreach(var section in sections)
-                        if(mid>=section.Low&&mid<=section.High&&section.At(mid)<best){best=section.At(mid);chosen=section;}
-                    if(chosen is not {} top||best<=crown+.001f)continue;
-                    float z0=top.At(u0),z1=top.At(u1);
-                    var face=new List<(float U,float Z)> {(u0,crown),(u1,crown),(u1,z1),(u0,z0)};
-                    for(float band=crown;band<Math.Max(z0,z1)-.001f;band+=material.Height)
-                    {
-                        float bottom=band;
-                        var slice=ClipUZ(ClipUZ(face,v=>v.Z-bottom),v=>bottom+material.Height-v.Z);
-                        if(slice.Count<3)continue;
-                        WorldModel.Vertex V((float U,float Z) p)=>map.Vertex(alongY?new(across,p.U,p.Z):new(p.U,across,p.Z),normal,p.U,material.Bottom+p.Z-bottom);
-                        for(int j=1;j+1<slice.Count;j++)
-                        {
-                            var a=V(slice[0]);var b=V(slice[j]);var c=V(slice[j+1]);
-                            var n=Vector3.Cross(b.Position-a.Position,c.Position-a.Position);if(n.LengthSquared()<1e-8f)continue;
-                            if(Vector3.Dot(n,normal)*map.Winding<0)(b,c)=(c,b);
-                            output.Add(a);output.Add(b);output.Add(c);
-                        }
-                    }
-                }
-            }
-            return output.Count==0?null:output;
-        }
-
         // The material reads the building around the wall (RunReach tiles), not the peeling: kept
         // apart from the fill, which is redone whenever the peeling changes.
         private static Material MaterialCached(GameObject wall,WorldModel source,Cache cache)
@@ -1735,90 +1749,6 @@ namespace ClassicUO.Game.WorldModels
                 for(var roof=map.GetTile(obj.X+dx,obj.Y+dy,false);roof!=null;roof=roof.TNext)
                     if(Structural(roof)&&roof.Z>=obj.Z&&roof.Z<=obj.Z+RoofReach&&ShapeOf(roof.Graphic)?.Class==PieceClass.Roof) return true;
             return false;
-        }
-
-        // The fill's faces along the wall's two long sides, from its crown up to each drawn part's
-        // roof plane, cut into bands of the material and textured from the material's own side faces.
-        internal static List<WorldModel.Vertex> Faces(GableFillResult fill,bool[] drawn,WorldModel wall,Material material)
-        {
-            const float unit=ShapeGeometry.Unit;
-            bool alongY=fill.AlongY;
-            // The faces stand on the wall model's own sides, which may differ from the shared band by a cell.
-            var bounds=Bounds(wall);
-            float m0=alongY?bounds.Min.X:bounds.Min.Y,m1=alongY?bounds.Max.X:bounds.Max.Y;
-            if(m1-m0<.5f) { m0=fill.Thickness0;m1=fill.Thickness1; }
-            var maps=new FaceMap?[2] {FaceMap.Find(material.Model,-1),FaceMap.Find(material.Model,1)};
-            maps[0]??=maps[1];maps[1]??=maps[0];
-            if(maps[0]==null) return null;
-            float crown=fill.Crown;
-            var output=new List<WorldModel.Vertex>();
-            var geometry=fill.Geometry;
-            for(int i=0;i<geometry.Parts.Length;i++)
-            {
-                var prism=geometry.Parts[i].Prism;
-                if(prism==null||!drawn[fill.PartRoof[i]]) continue;
-                var footprint=prism.Footprint;
-                for(int k=0;k<footprint.Length;k++)
-                {
-                    var p=footprint[k];var q=footprint[(k+1)%footprint.Length];
-                    float pa=(alongY?p[0]:p[1])/unit,qa=(alongY?q[0]:q[1])/unit;
-                    int side=Math.Abs(pa-fill.Thickness0)<.01f&&Math.Abs(qa-fill.Thickness0)<.01f?0
-                        :Math.Abs(pa-fill.Thickness1)<.01f&&Math.Abs(qa-fill.Thickness1)<.01f?1:-1;
-                    if(side<0) continue;
-                    float pu=(alongY?p[1]:p[0])/unit,qu=(alongY?q[1]:q[0])/unit;
-                    float pt=Math.Max(crown,PlaneZ(prism.Upper,p)),qt=Math.Max(crown,PlaneZ(prism.Upper,q));
-                    if(pt<=crown+.01f&&qt<=crown+.01f||Math.Abs(pu-qu)<.01f) continue;
-                    var face=new List<(float U,float Z)> {(pu,crown),(qu,crown),(qu,qt),(pu,pt)};
-                    float across=side==0?m0:m1;
-                    var normal=alongY?new Vector3(side==0?-1:1,0,0):new Vector3(0,side==0?-1:1,0);
-                    var map=maps[side].Value;
-                    float high=Math.Max(pt,qt);
-                    for(float low=crown;low<high-.01f;low+=material.Height)
-                    {
-                        float band=low;
-                        var slice=ClipUZ(ClipUZ(face,v=>v.Z-band),v=>band+material.Height-v.Z);
-                        if(slice.Count<3) continue;
-                        var vertices=new WorldModel.Vertex[slice.Count];
-                        for(int j=0;j<slice.Count;j++)
-                        {
-                            var (u,z)=slice[j];
-                            var position=alongY?new Vector3(across,u,z):new Vector3(u,across,z);
-                            vertices[j]=map.Vertex(position,normal,u,material.Bottom+(z-band));
-                        }
-                        for(int j=1;j+1<vertices.Length;j++)
-                        {
-                            var a=vertices[0];var b=vertices[j];var c=vertices[j+1];
-                            var n=Vector3.Cross(b.Position-a.Position,c.Position-a.Position);
-                            if(n.LengthSquared()<1e-8f) continue;
-                            // The material's own winding for an outward face.
-                            if(Vector3.Dot(n,normal)*map.Winding<0) (b,c)=(c,b);
-                            output.Add(a);output.Add(b);output.Add(c);
-                        }
-                    }
-                }
-            }
-            return output.Count==0?null:output;
-        }
-
-        private static float PlaneZ(int[] plane,int[] p) =>
-            (float)(((double)plane[0]*p[0]+(double)plane[1]*p[1]+plane[3])/plane[2]/ShapeGeometry.Unit);
-
-        private static List<(float U,float Z)> ClipUZ(List<(float U,float Z)> input,Func<(float U,float Z),float> distance)
-        {
-            var output=new List<(float U,float Z)>();if(input.Count==0) return output;
-            var previous=input[^1];float d0=distance(previous);
-            foreach(var current in input)
-            {
-                float d1=distance(current);
-                if((d0>=0)!=(d1>=0))
-                {
-                    float t=d0/(d0-d1);
-                    output.Add((previous.U+(current.U-previous.U)*t,previous.Z+(current.Z-previous.Z)*t));
-                }
-                if(d1>=0) output.Add(current);
-                previous=current;d0=d1;
-            }
-            return output;
         }
 
         // A material side face's texture as an affine function of (run coordinate, Z): the side whose

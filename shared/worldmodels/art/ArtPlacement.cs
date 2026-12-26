@@ -50,8 +50,12 @@ namespace ClassicUO.Game.WorldModels
         }
 
         internal static bool IsLowDecoration(ushort graphic, int height) =>
-            height <= 3 && graphic is (>= 0x1363 and <= 0x136D or >= 0x1771 and <= 0x177C)
+            graphic is >= 0x19B7 and <= 0x19BA // ore scatter, including stacked item art
+            || height <= 3 && graphic is (>= 0x1363 and <= 0x136D or >= 0x1771 and <= 0x177C)
             || height <= 1 && graphic is (
+                // Stemless flower scatter. Adjacent cactus, foxglove and poppy art is upright.
+                0x0C37 or 0x0C38 or >= 0x0C45 and <= 0x0C4E
+                or 0x0D29 or 0x0D2B or 0x0D2D or 0x0D2F or 0x0D36 or
                 // Catch, fish steaks, leftovers, bacon, eggs and ribs.
                 >= 0x09CC and <= 0x09CF or >= 0x0DD6 and <= 0x0DD9 or >= 0x1E15 and <= 0x1E1E
                 or >= 0x0976 and <= 0x097B or 0x09B4 or 0x09B6 or 0x09F1 or 0x09F2

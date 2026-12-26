@@ -41,7 +41,16 @@ internal static class WorldModelLogCabin
         // The 0x0093 upright covers run 11..22 (12..22 on the other axis).
         // Terminate the entire plate inside it. Leaving the cap at 22 draws
         // end grain in exactly the same plane as the outside of the post.
-        float endRun = endsInPost ? 17 : Tile;
+        float endRun = Tile;
+        if (endsInPost)
+        {
+            // The L corner's arms already stop within the upright. Never
+            // extend their face beyond the matching top and bottom caps.
+            float extent = 0;
+            foreach (var v in plate.Vertices)
+                extent = Math.Max(extent, Vector3.Dot(v.Position, along));
+            endRun = Math.Min(17, extent);
+        }
         var vertices = new List<WorldModel.Vertex>(plate.Vertices.Length);
         foreach (var v in plate.Vertices)
         {
