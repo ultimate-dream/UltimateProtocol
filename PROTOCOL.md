@@ -158,11 +158,10 @@ shards can still use explicitly configured framing.
 After the framing offer and before the initial character list, the server sends
 `BF 00 06 00 86 <flags>`. Bit 0 of the flags byte allows
 fractional steps and odd (16-way) headings for players. Bit 1 allows walking
-backward in either movement mode. Bit 2 allows creature flight. Bit 3 offers
-high flight when bit 2 is set. Other bits are reserved. With flight off the
-bytes are `03` for fractional movement and `02` for whole-tile movement.
-With flight on they are `0F` and `0E` (`07` and `06` on older servers). Clients
-must omit the reverse bit for older offers (`00`, `01`) and standard shards.
+backward in either movement mode. Bit 2 allows creature flight.
+Other bits are reserved. With flight off the bytes are `03` for fractional
+movement and `02` for whole-tile movement. With flight on they are `07`
+and `06`. Clients must omit the reverse bit for older offers (`00`, `01`) and standard shards.
 The policy applies to the connection and leaves the UOHD packet layouts intact.
 A client that receives a legacy framing offer without this policy retains its
 existing movement preference. A new client resets the policy on reconnect.
@@ -378,10 +377,16 @@ update range. The packets are unchanged; only the ranges differ.
 ### Distant fixtures (0xBF / 0x0089, version 1)
 
 ClassicUO requests extra scenery while flying or using perspective. It sends
-`view:far` via the animation request (0x12, selector 0xC7) on entry and every
-5 seconds, and `view:near` on exit. A subscription expires after 12 seconds
+`view:cache` via the animation request (0x12, selector 0xC7) on entry and every
+5 seconds, and `view:near` after 30 seconds out of perspective or flight.
+A subscription expires after 12 seconds
 without renewal. ModernUO and ServUO send only visible ground doors, lights
-and signs within 252 tiles, including a margin beyond the 240-tile horizon.
+and signs within 252 tiles normally or 412 tiles during creature flight.
+This includes a margin beyond the 240 to 400 tile draw radius.
+The client retains previously delivered fixtures up to 508 tiles from the
+viewer during a subscription. The shard withdraws hidden, deleted or changed
+fixtures outside the discovery radius and sends no new records there.
+The original `view:far` subscription still withdraws at the discovery radius.
 Mobile, inventory and interaction ranges stay unchanged.
 
 Each batch begins with `BF`, the total byte length (u16), `00 89`, version
@@ -612,7 +617,7 @@ and support at touchdown, so a departing boat cannot leave a rider standing
 over open water. On foot, a jump can also land on exposed water, including
 below the takeoff point.
 
-### Creature flight (0xBF / 0x0088, versions 1 and 2)
+### Creature flight (0xBF / 0x0088, version 3)
 
 Restart after setting `"movement.flightEnabled": "True"` in the settings of
 ModernUO's `Distribution/Configuration/modernuo.json` or `FlightEnabled=true`
@@ -624,26 +629,47 @@ Jump in ClassicUO while in a winged body to take off. The shared
 `FlightWire.HasWings` list checks the current body, including Polymorph.
 The shard rejects an invalid takeoff with a zero-tick jump reply. After
 acceptance ClassicUO shows the flight gump. Left and Right bank into turns,
-Down pulls up and Up dives. The blue sky and green ground rotate behind a
+Down pulls up and Up dives by default. ClassicUO's Reverse flight pitch
+preference swaps those inputs locally. The blue sky and green ground rotate behind a
 fixed wing marker. A climb lowers airspeed and a dive increases it. A
 level glide tends toward 4 tiles/s, with a minimum of 2 in a steep climb.
-Holding Space flaps toward 8.5 tiles/s in level flight. The fastest powered
-dive reaches 9.8 tiles/s. Releasing the keys levels the wings and returns
-to a forward glide with a gradual descent.
+Holding Space flaps toward 10.625 tiles/s in level flight. The fastest powered
+dive reaches 12.25 tiles/s. Speeds round to the nearest tenth on the wire.
+Releasing the keys levels the wings and returns to a forward glide with a
+gradual descent, shedding 1.5 tiles/s each second above glide speed.
+Speed is airspeed. Pitch ranges
+from −70° to +70° and divides motion between forward and vertical travel.
+Roll follows the turn rate and eases back to level. The powered wing cycle
+modulates acceleration and lift without adding sustained altitude at level pitch.
+
+Holding both turn keys for three ticks without Flap applies the air brake.
+The flyer slows into a powered hover. Pitch controls now move vertically,
+and a turn rotates in place. Flap resumes forward travel. This uses the
+existing Left and Right bits together. No new packet or version is needed.
 Escape brakes and lands. A low dive or an unpowered glide also slows
 before contact over a verified support. The classic ground controls
 resume at touchdown.
 
+On non-walkable roofs, level flight skims the eaves. A dive or Escape can
+brake to a stationary perch above the roof under the flyer. The shard
+keeps flight active, with zero speed, bank and pitch and no flapping.
+The client checks for roof support at that height before settling the
+feet. A stationary brake in open air continues to use the approach pose.
+The usual control heartbeat continues. Flap or pull up to launch again.
+Only walkable ground can become a recovery position on loss of form,
+disconnect or save. Perching does not grant access to walk on roofs.
+
 Client commands use the animation request (0x12, selector 0xC7). Clients
-supporting both frame versions send `fly2` when the shard offers high flight.
-This raises the absolute ceiling to Z 240. The original `fly` request retains
-the Z 110 ceiling on all shards. Takeoff requires 20 Z of clearance.
+send `fly` to take off. Takeoff requires 20 Z of clearance. The absolute
+flight ceiling is Z 480.
 The first two beats leave the feet planted for the crouch. The next
 three lift the flyer by 6, 8 and 6 Z respectively.
 During flight `fly:NN` supplies
 two decimal digits on input changes and every 250 ms. Left, Up, Down,
 Right and Flap use bits 0 through 4 respectively. Value 32 alone requests
-landing. The server clears held controls after 750 ms of silence and
+landing once per press. Neutral input continues the approach. Flap or
+nose-up input cancels it. A held landing request cannot restart a rejected
+approach until released. The server clears held controls after 750 ms of silence and
 starts landing after 3 seconds. The server advances every 100 ms,
 sweeps the body against terrain and structures and applies movement
 and region rules. Ground walk packets are blocked in flight. A blocked
@@ -652,19 +678,18 @@ bank away or climb in place. A rejected landing resumes flapping and
 allows steering again. Loss of form, a blocked timeout landing, world
 saves and disconnects still use the last safe ground position.
 
-A state frame is 24 bytes, big endian. After `BF 00 18 00 88` come version
-(u8), mobile serial (u32), absolute fine X and Y (two i32), world Z (one byte),
-fine facing (u8), speed in tenths of a tile per second (u8), roll and pitch
+A state frame is 25 bytes, big endian. After `BF 00 19 00 88` come version
+(4, u8), mobile serial (u32), absolute fine X and Y (two i32), world Z (i16),
+heading (u8, 0–239 clockwise from north in 1.5° steps), speed in tenths of a tile per second (u8), roll and pitch
 in degrees (two i8), and flags (u8, bit 0 active, bit 1 flapping). The
-server sends frames to the pilot and nearby observers. The final frame
+server sends frames to the pilot and nearby observers. The camera follows
+heading directly. Mobile facing rounds it to the nearest of 16 directions. The final frame
 clears both flags and includes the landing position, centered when
 fractional walking is off. Other clients still receive normal mobile
 movement. Flight never takes a client-supplied position or velocity.
 
-Version 1 encodes signed Z from −128 through 127, including all landings.
-Version 2 encodes unsigned Z from 128 through 240 on active frames only.
-The server switches back to version 1 on descent through Z 127. Ordinary
-mobile updates cap airborne Z at 110 to leave headroom in the signed-byte
+Flight frames carry signed Z from −128 through 480. Landings must fit
+within the signed-byte world range. Ordinary mobile updates cap airborne Z at 110 to leave headroom in the signed-byte
 world. Flight collision checks, camera tracking and item releases use the
 full altitude from the flight simulation.
 
@@ -756,9 +781,33 @@ header is BF, total length (u16), subcommand (u16).
 | 15 Rename | 0, legacy rename prompt |
 | 16 ReadName | 0, query the current name when opening the helm |
 | 17 SetName | UTF-16 code unit count (0–40), followed by that many big-endian units. Zero clears the name. |
+| 18 SetSail | 0 Slow, 1 Cruise, 2 Full. Requires Instruments. |
+| 19 Instruments | 0, sent once with serial zero after Hello to request sailing telemetry |
 
 ReadName and SetName replies use the same layout as SetName with reply
 flag 32 in place of the order. They do not update the ship track or policy.
+
+ClassicUO requests Instruments after Hello. A new Hello resets the opt-in.
+Standard control gumps and clients sending only Hello keep the original
+packet layout. Without telemetry, the client has no measured speed.
+
+**SetSail** changes the fine helm's selected pace without starting the boat.
+The captain may select it at anchor, with command buttons, or while seated.
+It also governs mouse aim. Only the pilot can change it when the helm is
+occupied. The setting lasts for the current ship controller, including
+stops and handoffs. A newly attached controller starts at Cruise.
+
+| Setting | Speed in tiles/s |
+| --- | --- |
+| Slow | 1.0 |
+| Cruise | 2.0 |
+| Full | 3.5 for small hulls, 3.2 for medium, 3.0 for large and other hulls |
+
+Dragon prows use the same rate as other boats of their size. The target
+thrust changes by up to 0.5 tiles/s per tick while underway. The manual
+helm also applies its normal velocity smoothing. Spoken slow and normal
+orders select Slow and Cruise immediately. Spoken one-tile orders retain
+their five-step distance. Chart navigation clips the final step to each pin.
 
 The shard checks the actual helm, boat, command permission, deck membership
 and pilot. Sit reserves one seat. Only its occupant may use Manual or Aim.
@@ -777,16 +826,29 @@ uniformed sailor to port. The active character's steering pose and tiller
 use the change in heading between snapshots. The second figure is local
 to the client and has no entry in the ship manifest.
 
-**Shard to client movement** uses 32 + 4 × count bytes. The payload contains version
+**Shard to client movement** uses 32 + 4 × count bytes plus three bytes
+when the Instruments flag is present. The payload contains version
 and flags (u8 each), boat, tiller and visible pilot serials (u32 each), tile
 X, tile Y, heading (u16 each), signed world X and Y offsets (i16 each,
 45,056 units per tile), cardinal facing (u8, north = 0 through west = 3),
-count (u16) and visible member serials (u32 each, maximum 2,048). Flags are
+count (u16), optional instruments and visible member serials (u32 each, maximum 2,048). Flags are
 active 1, anchored 2, moving 4, open panel 8, enabled 16. Boat zero carries
 the shard policy. A nonzero boat without active ends that track.
 
+Active frames for opted-in viewers set flag 64 and insert three u8 values
+after count, before the first member. They carry the selected sail, the
+measured speed over ground in tenths of a tile/s, and motion (0 stopped,
+1 turning in place, 2 ahead, 3 astern, 4 port, 5 starboard). The shard
+measures actual displacement across tile and map boundaries and uses
+its dominant axis relative to the bow for the direction.
+
 The shard advances at 100 ms per step, with 90,112 internal units per tile.
-A step covers 0.2 tiles at full throttle and up to 4.5 degrees of turn.
+A step covers 0.2 tiles at Cruise and up to 4.5 degrees of turn.
+Manual steering spreads a single rudder input over three ticks with weights
+7/15, 5/15 and 3/15. A mouse bearing stops the turn at its target.
+World velocity follows thrust with 48% of the difference applied per tick,
+so the hull drifts briefly as the bow turns. The brake limits the resulting
+speed and an anchor or stop clears momentum.
 The ordinary multi changes tile at half a tile and turns when heading
 differs by at least 48 degrees. For classic sailing ships (multis 0–23)
 the shard checks the rotated, translated deck outline against water, shore,
