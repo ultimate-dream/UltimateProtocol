@@ -18,7 +18,14 @@ shared implementation.
 Existing third-party notices still apply. This license covers our contributions
 and grants no rights to Ultima Online game data or third-party content.
 
+## Local client geometry
+
+[Generate shapes and room archives](scripts/README.md) with one uv command using your own game installation.
+
 ## Shared components
+
+[Use a pinned Git checkout from GUO](integrations/README.md) for shared C# sources.
+
 
 `shared/` contains the movement, physics, worldmodels, shapes, enclosures and prop contracts. See `PROTOCOL.md` for the wire protocol and `SHAPES.md` for shape data.
 

@@ -1,0 +1,79 @@
+<Project>
+  <!-- Opt-in source links for the GUO #214 snapshot. Import at the end of GUO.csproj. -->
+  <ItemGroup>
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/bedpose/BedDefinition.cs" Link="src/Game/BedPose/BedDefinition.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/bedpose/BedWire.cs" Link="src/Game/BedPose/BedWire.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/celestial/WorldClock.cs" Link="src/Game/Data/WorldClock.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/enclosures/ColumnBuilder.cs" Link="src/Game/Enclosures/ColumnBuilder.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/enclosures/EnclosureCodec.cs" Link="src/Game/Enclosures/EnclosureCodec.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/occlusion/EnclosureManager.cs" Link="src/Game/Enclosures/EnclosureManager.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/enclosures/EnclosureQueries.cs" Link="src/Game/Enclosures/EnclosureQueries.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/enclosures/EnclosureWire.cs" Link="src/Game/Enclosures/EnclosureWire.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/enclosures/GeometryBuild.cs" Link="src/Game/Enclosures/GeometryBuild.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/enclosures/GeometryContract.cs" Link="src/Game/Enclosures/GeometryContract.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/occlusion/LocalEnclosureGeometry.cs" Link="src/Game/Enclosures/LocalEnclosureGeometry.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/enclosures/MapArchive.cs" Link="src/Game/Enclosures/MapArchive.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/enclosures/MobileTemplate.cs" Link="src/Game/Enclosures/MobileTemplate.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/enclosures/Model.cs" Link="src/Game/Enclosures/Model.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/enclosures/RockShelter.cs" Link="src/Game/Enclosures/RockShelter.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/enclosures/RoomStore.cs" Link="src/Game/Enclosures/RoomStore.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/enclosures/RoomTopology.cs" Link="src/Game/Enclosures/RoomTopology.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/enclosures/ShapeAdapter.cs" Link="src/Game/Enclosures/ShapeAdapter.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/enclosures/VolumeBuilder.cs" Link="src/Game/Enclosures/VolumeBuilder.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/art/HangingArt.cs" Link="src/Game/GameObjects/HangingArt.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/ships/ShipClientFleet.cs" Link="src/Game/Managers/ShipClientFleet.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/ships/ShipClientTrack.cs" Link="src/Game/Managers/ShipClientTrack.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/ships/ShipFrame.cs" Link="src/Game/Managers/ShipFrame.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/movement/ClientSurfaceSolver.cs" Link="src/Game/Movement/ClientSurfaceSolver.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/movement/FineDirection.cs" Link="src/Game/Movement/FineDirection.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/movement/FineGrid.cs" Link="src/Game/Movement/FineGrid.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/movement/MoveTiming.cs" Link="src/Game/Movement/MoveTiming.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/movement/RemoteWalk.cs" Link="src/Game/Movement/RemoteWalk.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/movement/SwimPace.cs" Link="src/Game/Movement/SwimPace.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/movement/TileMovementSolver.cs" Link="src/Game/Movement/TileMovementSolver.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/movement/WaterSupport.cs" Link="src/Game/Movement/WaterSupport.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/occlusion/BuildingGraph.cs" Link="src/Game/Occlusion/BuildingGraph.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/occlusion/GeometryColumnCache.cs" Link="src/Game/Occlusion/GeometryColumnCache.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/occlusion/RoofCutaway.cs" Link="src/Game/Occlusion/RoofCutaway.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/occlusion/RoomPeeling.cs" Link="src/Game/Occlusion/RoomPeeling.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/physics/CharacterJump.cs" Link="src/Game/Physics/CharacterJump.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/physics/GableFill.cs" Link="src/Game/Physics/GableFill.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/physics/SpherePhysics.cs" Link="src/Game/Physics/SpherePhysics.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/physics/WorldPhysicsCollider.cs" Link="src/Game/Physics/WorldPhysicsCollider.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/camera/GameScene.Camera.cs" Link="src/Game/Scenes/GameScene.Camera.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/camera/HeadingLock.cs" Link="src/Game/Scenes/HeadingLock.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/shapes/RoofJointCache.cs" Link="src/Game/Shapes/RoofJointCache.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/shapes/ShapeGeometry.cs" Link="src/Game/Shapes/ShapeGeometry.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/shapes/ShapeGeometryReader.cs" Link="src/Game/Shapes/ShapeGeometryReader.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/shapes/ShapePrism.cs" Link="src/Game/Shapes/ShapePrism.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/shapes/Shapes.cs" Link="src/Game/Shapes/Shapes.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/shapes/WallCourseJointCache.cs" Link="src/Game/Shapes/WallCourseJointCache.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/camera/CameraDial.Controls.cs" Link="src/Game/UI/Gumps/CameraDial.Controls.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/art/ArtPlacement.cs" Link="src/Game/WorldModels/ArtPlacement.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/roofs/RoofRegistration.cs" Link="src/Game/WorldModels/Roofs/RoofRegistration.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/roofs/WorldGableFill.cs" Link="src/Game/WorldModels/Roofs/WorldGableFill.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/roofs/WorldModelArchOpening.cs" Link="src/Game/WorldModels/Roofs/WorldModelArchOpening.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/roofs/WorldModelLogCabin.cs" Link="src/Game/WorldModels/Roofs/WorldModelLogCabin.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/roofs/WorldModelMasonryJoins.Courses.cs" Link="src/Game/WorldModels/Roofs/WorldModelMasonryJoins.Courses.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/roofs/WorldModelPlaster.cs" Link="src/Game/WorldModels/Roofs/WorldModelPlaster.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/roofs/WorldModelRoofCourses.cs" Link="src/Game/WorldModels/Roofs/WorldModelRoofCourses.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/roofs/WorldModelRoofSupport.cs" Link="src/Game/WorldModels/Roofs/WorldModelRoofSupport.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/ArchitecturalPlacement.cs" Link="src/Game/WorldModels/Shared/ArchitecturalPlacement.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/FurniturePlacement.cs" Link="src/Game/WorldModels/Shared/FurniturePlacement.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/SubTileCollision.cs" Link="src/Game/WorldModels/Shared/SubTileCollision.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/SubTileWalker.cs" Link="src/Game/WorldModels/Shared/SubTileWalker.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/SurfaceSupport.cs" Link="src/Game/WorldModels/Shared/SurfaceSupport.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/TileColumn.cs" Link="src/Game/WorldModels/Shared/TileColumn.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/WorldModelCollision.cs" Link="src/Game/WorldModels/Shared/WorldModelCollision.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/WorldModelLoader.cs" Link="src/Game/WorldModels/Shared/WorldModelLoader.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/WorldModelPack.cs" Link="src/Game/WorldModels/Shared/WorldModelPack.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/movement/ClassicWire.cs" Link="src/Network/ClassicWire.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/movement/ClassicWireFields.cs" Link="src/Network/ClassicWireFields.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/movement/MovementPolicyWire.cs" Link="src/Network/MovementPolicyWire.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/celestial/CelestialCycle.cs" Link="src/Render/Uohd/CelestialCycle.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/props/PropCategories.cs" Link="src/Render/Uohd/PropCategories.cs" />
+    <UltimateProtocolSource Include="$(MSBuildThisFileDirectory)../shared/worldmodels/TerrainPixels.cs" Link="src/Render/Uohd/TerrainPixels.cs" />
+    <Compile Remove="@(UltimateProtocolSource->'%(Link)')" />
+    <Compile Include="@(UltimateProtocolSource)" />
+  </ItemGroup>
+</Project>

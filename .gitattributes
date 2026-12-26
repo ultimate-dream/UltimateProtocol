@@ -1,0 +1,3 @@
+shared/shapes/*.cs text eol=lf
+shared/enclosures/*.cs text eol=lf
+shared/shapes/*.jsonl text eol=lf
