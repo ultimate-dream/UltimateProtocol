@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ClassicUORoot Condition="'$(ClassicUORoot)' == ''">$(MSBuildThisFileDirectory)../../../ClassicUO</ClassicUORoot>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../shared/enclosures/*.cs" Link="Shared/%(Filename)%(Extension)" />
+    <Compile Include="../../shared/shapes/*.cs" Link="Shared/%(Filename)%(Extension)" />
+    <ProjectReference Include="$(ClassicUORoot)/src/ClassicUO.Assets/ClassicUO.Assets.csproj" />
+  </ItemGroup>
+</Project>

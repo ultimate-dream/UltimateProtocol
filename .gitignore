@@ -3,3 +3,5 @@
 **/bin/
 **/obj/
 /shared/enclosures/data/
+
+/generated/
