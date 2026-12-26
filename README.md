@@ -24,6 +24,9 @@ and grants no rights to Ultima Online game data or third-party content.
 
 ## Shared components
 
+[Use a pinned Git checkout from GUO](integrations/README.md) for shared C# sources.
+
+
 `shared/` contains the movement, physics, worldmodels, shapes, enclosures and prop contracts. See `PROTOCOL.md` for the wire protocol and `SHAPES.md` for shape data.
 
 [Floor and tabletop art](shared/worldmodels/art/ArtPlacement.cs) and [wall hangings](shared/worldmodels/art/HangingArt.cs) share placement rules between ClassicUO and GUO. Use the base graphic before animation to choose the plane.
