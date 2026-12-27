@@ -64,8 +64,10 @@ namespace Uohd.Physics
         // The stock mobtypes.txt CanFlying (0x08) bodies, plus player gargoyles.
         // Both endpoints use the effective body (including BodyMod) so a client
         // animation override cannot grant a form the ability to fly.
-        // Fey wing art is also a crafting resource. Only a worn cloak can be flight equipment.
-        public const int AngelWingGraphic = 0x5726;
+        // A distinct static lets the cursor and backpack identify the wearable
+        // without confusing ordinary Fey Wings with flight equipment.
+        public const int LegacyAngelWingGraphic = 0x5726;
+        public const int AngelWingGraphic = 0x6FFE;
         public static bool CanWearWings(int body) => body == 400 || body == 401;
 
         public static bool HasWings(int body)
