@@ -16,6 +16,11 @@ namespace ClassicUO.Game.Lighting3D
         internal const double MinutesPerDay = global::Uohd.Celestial.WorldClock.MinutesPerDay;
         private const float RadiansPerDegree = MathF.PI / 180f;
         private const float BritanniaLatitude = 40f * RadiansPerDegree;
+        // Fixed northern summer solstice. The shard clock is local solar
+        // time, so the hour angle advances uniformly at 15 degrees per hour.
+        private const float Declination = 23.44f * RadiansPerDegree;
+        private static readonly float Sunrise = 12 - 12 / MathF.PI *
+            MathF.Acos(-MathF.Tan(BritanniaLatitude) * MathF.Tan(Declination));
         private const double TrammelSynodicDays = 9;
         private const double FeluccaSynodicDays = 14;
         // North celestial pole in map coordinates (+X east, +Y south, +Z up).
@@ -25,20 +30,24 @@ namespace ClassicUO.Game.Lighting3D
 
         internal readonly record struct Frame(
             Vector3 Sun, Moon First, Moon Second, Moon Third,
-            Vector3 Ambient, Vector3 Direction, Vector3 DirectColor, float Hour
+            Vector3 Ambient, Vector3 Direction, Vector3 DirectColor, float Hour, float SkyHour
         );
 
         internal static Frame Evaluate(double minutes, int facet, double? orbitalMinutes = null)
         {
             double day = minutes / MinutesPerDay;
-            // At the equinox the sun crosses the east horizon at 06:00 and the west at 18:00.
-            // A northern latitude puts the midday sun due south in map space.
-            double solarTurns = day - .25;
-            var sun = Orbit(solarTurns, BritanniaLatitude);
+            double solarTurns = WrapTurns(day) - .25;
+            float hour = (float)(WrapTurns(day) * 24);
+            var equator = Orbit(solarTurns, BritanniaLatitude);
+            var sun = equator * MathF.Cos(Declination) + BritanniaPole * MathF.Sin(Declination);
+            // Only the palette uses the original equinox keys. Its horizon
+            // colors coincide with actual sunrise and sunset in both clients.
+            float half = Math.Min(hour, 24 - hour);
+            float palette = half < Sunrise ? 6 * half / Sunrise : 6 + 6 * (half - Sunrise) / (12 - Sunrise);
             float daylight = Smooth(-.12f, .22f, sun.Z);
             float twilight = Smooth(-.18f, .01f, sun.Z) * (1 - Smooth(.05f, .35f, sun.Z));
 
-            var ambient = Vector3.Lerp(new Vector3(.15f, .17f, .23f), new Vector3(.46f, .49f, .54f), daylight)
+            var ambient = Vector3.Lerp(new Vector3(.255f, .285f, .35f), new Vector3(.46f, .49f, .54f), daylight)
                 + new Vector3(.17f, .073f, .023f) * twilight;
             var direct = Vector3.Lerp(new Vector3(1f, .44f, .18f), new Vector3(1f, .94f, .83f), Smooth(0, .58f, sun.Z))
                 * (.60f * Smooth(0, .55f, sun.Z));
@@ -68,8 +77,8 @@ namespace ClassicUO.Game.Lighting3D
                     third = MakeMoon(day, 1.29, .88, .06f, .014f, silver);
                     break;
                 default:
-                    // Fit the two inclined planes to Britannia's equinox sky. Inclinations and
-                    // nodes are visual choices, with both moons near full at the clock epoch.
+                    // Rotate the moons' reference plane with the sun, preserving
+                    // their angular separation and the shard's synodic periods.
                     double orbitalDay = (orbitalMinutes ?? minutes) / MinutesPerDay;
                     first = MakeBritannianMoon(orbitalDay, solarTurns, TrammelSynodicDays,
                         inclinationDegrees: 6f, nodeTurns: 35.0 / 360, .030f, new Vector3(1f, .72f, .68f), 1);
@@ -88,7 +97,7 @@ namespace ClassicUO.Game.Lighting3D
             }
 
             return new Frame(sun, first, second, third, ambient, direction, direct,
-                (float)((day - Math.Floor(day)) * 24));
+                hour, hour <= 12 ? palette : 24 - palette);
         }
 
         private static void NightLight(Moon moon, Vector3 sun, ref float strongest, ref Vector3 direction, ref Vector3 color)
@@ -110,14 +119,16 @@ namespace ClassicUO.Game.Lighting3D
         private static Moon MakeBritannianMoon(double orbitalDay, double solarTurns, double synodicDays,
             float inclinationDegrees, double nodeTurns, float radius, Vector3 color, int surface)
         {
-            // Longitude is measured eastward from the sun, in the equinox plane. Subtracting it
-            // from the solar hour angle makes the moon cross the sky later as its phase advances.
             double longitude = WrapTurns(orbitalDay / synodicDays + .5);
             float fromNode = (float)(WrapTurns(longitude - nodeTurns) * Math.Tau);
             float latitude = MathF.Atan(MathF.Tan(inclinationDegrees * RadiansPerDegree) * MathF.Sin(fromNode));
             var (sinLatitude, cosLatitude) = MathF.SinCos(latitude);
-            Vector3 direction = Orbit(WrapTurns(solarTurns) - longitude, BritanniaLatitude) * cosLatitude
-                + BritanniaPole * sinLatitude;
+            var radial = Orbit(solarTurns, BritanniaLatitude);
+            var sun = radial * MathF.Cos(Declination) + BritanniaPole * MathF.Sin(Declination);
+            var pole = BritanniaPole * MathF.Cos(Declination) - radial * MathF.Sin(Declination);
+            var tangent = Orbit(solarTurns - .25, BritanniaLatitude);
+            var (sin, cos) = MathF.SinCos((float)(longitude * Math.Tau));
+            Vector3 direction = (sun * cos + tangent * sin) * cosLatitude + pole * sinLatitude;
             return new Moon(new Vector4(direction, radius), color, surface);
         }
 
@@ -130,6 +141,17 @@ namespace ClassicUO.Game.Lighting3D
             // Map +X is east and +Y is south.
             return new Vector3(MathF.Cos(angle), height * MathF.Sin(tilt), height * MathF.Cos(tilt));
         }
+
+        // Both bundled shards reserve 26 for dungeon darkness. A fixed
+        // screenshot hour deliberately overrides the fixture's light value.
+        internal static bool UseSky(int shardLevel, bool absolute, bool fixture) =>
+            fixture || !absolute && shardLevel < 26;
+
+        // Fade between reflected daylight and lamplight. Both use the opening
+        // itself as a shadow mask. An unlit room never produces warm spill.
+        internal static float WindowDaylight(float outside) => Smooth(.52f, .80f, outside);
+        internal static float WindowSpill(float outside, bool lit) =>
+            lit ? .75f * (1 - Smooth(.45f, .64f, outside)) : 0;
 
         private static float Smooth(float start, float end, float value)
         {
