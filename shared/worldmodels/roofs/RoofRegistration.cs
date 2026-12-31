@@ -58,6 +58,11 @@ namespace ClassicUO.Game.WorldModels
         internal static (float Offset, int Lift) Resolve(GameObject obj)
         {
             if (!Enabled || obj is not (Static or Multi or Item { IsMulti: false }) || !IsRoof(obj.Graphic)) return (0, 0);
+#if !GODOT
+            // The canvas mesh already registers each corner to the pole line.
+            // Do not move the ridge independently from its adjoining panels.
+            if (WorldModelTent.Contains(obj.Graphic)) return (Between, 0);
+#endif
             var world = obj.World;
             if (world?.Map == null) return (House, 0);
             if (_revision != GameObject.StructureRevision || !ReferenceEquals(world, _world))
@@ -69,7 +74,7 @@ namespace ClassicUO.Game.WorldModels
             var key = (obj.X, obj.Y, (int)obj.Z, (int)obj.Graphic);
             if (Assigned.TryGetValue(key, out var known)) return known;
             var pieces = Assembly(world.Map, obj);
-            float offset = Choose(pieces, (x, y) => Walls(world.Map, x, y));
+            float offset = ChooseForMap(pieces, world.Map);
             var lifts = PitchLifts(pieces);
             foreach (var piece in pieces) Assigned[piece] = (offset, lifts.TryGetValue(piece, out int lift) ? lift : 0);
             if (!Assigned.TryGetValue(key, out known)) Assigned[key] = known = (offset, 0);
@@ -84,7 +89,11 @@ namespace ClassicUO.Game.WorldModels
 
         // Only the main east brick stack carries Roof in tiledata. Moving
         // it with the eaves separates it from both 08D6 and the fire below.
-        internal static bool RegistersWithRoof(int graphic, bool roofFlag) => roofFlag && graphic != 0x08D5;
+        // The palace has nine separate material names on one contiguous roof.
+        // Its courses already share tile corners. Registering the strips
+        // independently opens half-tile gaps at the quadrant boundaries.
+        internal static bool RegistersWithRoof(int graphic, bool roofFlag) =>
+            roofFlag && graphic != 0x08D5 && graphic is not (>= 0x4DF3 and <= 0x4F5B);
 
         // Pieces of one roof: one material (tiledata name, singular: ridge pieces are "wooden shingle").
         internal static bool SameRoofMaterial(int a, int b)
@@ -92,8 +101,8 @@ namespace ClassicUO.Game.WorldModels
             if (a == b) return true;
             var data = Client.Game?.UO?.FileManager?.TileData?.StaticData;
             if (data == null || a < 0 || b < 0 || a >= data.Length || b >= data.Length) return true;
-            static string Material(string name) => (name ?? "").Trim().ToLowerInvariant().TrimEnd('s');
-            return Material(data[a].Name) == Material(data[b].Name);
+            static ReadOnlySpan<char> Material(string name) => name.AsSpan().Trim().TrimEnd("sS".AsSpan());
+            return Material(data[a].Name).Equals(Material(data[b].Name), StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool IsWall(int graphic)
@@ -198,6 +207,11 @@ namespace ClassicUO.Game.WorldModels
             }
             return result;
         }
+
+        // Only capture the map when registering a new assembly. Resolve runs
+        // for every object in both the world and shadow passes.
+        private static float ChooseForMap(IReadOnlyCollection<(int x, int y, int z, int graphic)> pieces, Map.Map map)
+            => Choose(pieces, (x, y) => Walls(map, x, y));
 
         private static IEnumerable<(int Z, int Top)> Walls(Map.Map map, int x, int y)
         {

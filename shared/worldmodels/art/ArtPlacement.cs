@@ -63,6 +63,7 @@ namespace ClassicUO.Game.WorldModels
                 or >= 0x0D06 and <= 0x0D0B or >= 0x0DBA and <= 0x0DBE or >= 0x0DC1 and <= 0x0DC3
                 or >= 0x0D3B and <= 0x0D3D or 0x0DFA or 0x0DFB or 0x0DFE
                 or 0x0F31 or 0x0F32 or 0x0F34 or 0x0F35 or >= 0x0FC4 and <= 0x0FCC
+                or 0x1036 or 0x1037 or 0x1374 or 0x1375 // loose hay and bridles
                 // Bandages, coins, gems, keys, cards and workshop scraps.
                 or >= 0x0E20 and <= 0x0E22 or >= 0x0EE9 and <= 0x0EF2
                 or >= 0x0F0F and <= 0x0F30 or 0x0FA2 or 0x0FA3 or 0x0FB6
@@ -70,6 +71,12 @@ namespace ClassicUO.Game.WorldModels
                 // Ground litter, bones, blood, fallen leaves, dirt and prints.
                 or >= 0x0C2D and <= 0x0C30 or >= 0x0ECA and <= 0x0ED2
                 or >= 0x10EE and <= 0x10F3 or >= 0x122A and <= 0x122F or 0x1645
+                // Malas paving, skull carpets and loose shards. The taller crystal clusters stand.
+                or >= 0x1383 and <= 0x1386 or >= 0x1AD8 and <= 0x1ADF or >= 0x223A and <= 0x2249
+                // The scattered planks are neighbouring pieces of a debris field.
+                or >= 0x1B81 and <= 0x1B8D
+                // Spread fishing nets, excluding the four separate weights.
+                or >= 0x0DC9 and <= 0x0DCB or >= 0x0DD0 and <= 0x0DD4
                 or >= 0x1B01 and <= 0x1B1C or >= 0x1B1F and <= 0x1B3E
                 or >= 0x1DFD and <= 0x1E0E);
 
@@ -99,8 +106,9 @@ namespace ClassicUO.Game.WorldModels
             0x09C4, 0x09C5, 0x09C6, 0x09C7,
             0x0E25, 0x0E26, 0x0E27, 0x0E28, 0x0E29, 0x0E2A, 0x0E2B, 0x0E2C,
             0x0EFB, 0x0EFC, 0x0EFD, 0x0EFE, 0x0EFF, 0x0F00, 0x0F01, 0x0F02, 0x0F03, 0x0F04,
-            0x0991, 0x0992, 0x09ED, 0x09E2, 0x09E3, 0x09E4, 0x0A1E, 0x0FF6,
-            0x099A, 0x09BF, 0x09CB, 0x09F0, 0x1005, 0x1F9D,
+            0x0991, 0x0992, 0x09ED, 0x0A1E, 0x0FF6,
+            0x0998, 0x0999, 0x09AD, 0x09B3, 0x09D6, 0x09F3, 0x0FF8, 0x0FF9, 0x10E3,
+            0x099A, 0x09BF, 0x09CB, 0x09F0, 0x1005,
             0x0976, 0x0993, 0x09B7, 0x1039, 0x103F, 0x1043,
         };
 
@@ -119,10 +127,19 @@ namespace ClassicUO.Game.WorldModels
             or >= 0x1853 and <= 0x185A or >= 0x142C and <= 0x1437;
 
         internal static bool IsTabletop(ushort graphic) => Tabletops.Contains(graphic) || IsFlatLeather(graphic)
-            || IsPlaceSetting(graphic) || IsStandingLight(graphic) || IsCandleHolder(graphic);
+            || IsPlaceSetting(graphic) || IsStandingLight(graphic) || IsCandleHolder(graphic)
+            || IsCushionOrTray(graphic)
+            // Pots, pans, bowls and pitchers stand upright, including the dirty variants.
+            || graphic is >= 0x09DC and <= 0x09E8 or >= 0x15F8 and <= 0x1605
+                or >= 0x1F95 and <= 0x1F9E or 0x24DE or 0x24DF;
+
+        private static bool IsCushionOrTray(ushort graphic) =>
+            graphic is >= 0x13A4 and <= 0x13AE or >= 0x24E3 and <= 0x24E5;
 
         private static bool IsPlaceSetting(ushort graphic) =>
-            graphic is >= 0x09A3 and <= 0x09A6 or 0x09C2 or 0x09C3 or 0x09D7 or >= 0x09F4 and <= 0x09F9;
+            graphic is >= 0x09A3 and <= 0x09A6 or 0x09AE or 0x09AF or 0x09BD or 0x09BE
+                or 0x09C2 or 0x09C3 or 0x09D4 or 0x09D5 or >= 0x09D7 and <= 0x09DB
+                or >= 0x09F4 and <= 0x09F9 or 0x0A19 or 0x160C;
 
         private static bool IsFlatLeather(ushort graphic) =>
             graphic is 0x1067 or 0x1068 or 0x1081 or 0x1082 or >= 0x11F4 and <= 0x11FB;
@@ -132,7 +149,7 @@ namespace ClassicUO.Game.WorldModels
         internal static bool IsFlatTabletop(ushort graphic) =>
             graphic is 0x0E12 or 0x0E13 or 0x0E1A or 0x0E1B or 0x0E1C or 0x0FA6 or 0x0FAD
             || graphic >= 0x0E15 && graphic <= 0x0E19
-            || IsFlatLeather(graphic) || IsPlaceSetting(graphic)
+            || IsFlatLeather(graphic) || IsPlaceSetting(graphic) || IsCushionOrTray(graphic)
             || graphic >= 0x12A5 && graphic <= 0x12AC;
     }
 }

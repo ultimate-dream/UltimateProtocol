@@ -32,9 +32,8 @@ namespace ClassicUO.Game.WorldModels
         private static readonly Action<int,int,List<FillPiece>> Read=ReadTile;
         private static World _world;
 
-        // The fill reads the wall's column, roofs up to RoofTileReach + 1 tiles away and the
-        // canopy test two tiles across: a change in those chunks rebuilds it.
-        private static int Reach => Math.Max(3,Shapes.RoofTileReach+1);
+        // A change in the chunks the fill reads rebuilds it.
+        private static int Reach => Math.Max(GableFill.ReadReach,Shapes.RoofTileReach+1);
 
         internal static GableFillResult For(GameObject obj)
         {

@@ -183,9 +183,14 @@ namespace ClassicUO.Game.Occlusion
         private (SpatialStamp Room,int X,int Y,int Z) CurrentSeed()
         {
             var p=_world.Player;
-            if (!PlayerRoom.Known || PlayerRoom.Type==VolumeType.Outdoor) return (PlayerRoom,p.X,p.Y,p.Z);
+            if (!PlayerRoom.Known) return (PlayerRoom,p.X,p.Y,p.Z);
             var input=(PlayerRoom,_world.MapIndex,(int)p.X,(int)p.Y,(int)p.Z);
             if (_seedKnown && _seedInput.Equals(input)) return _seed;
+            if (PlayerRoom.Type==VolumeType.Outdoor)
+            {
+                _seedInput=input; _seedKnown=true;
+                return _seed=CourtyardSeed(p.X,p.Y,p.Z) ?? (PlayerRoom,p.X,p.Y,p.Z);
+            }
             var tables=_world.Enclosures.Store.AuthoritativeAt(_world.MapIndex,p.X,p.Y);
             _seed=BuildingSeed(tables,CanonicalStorey(tables,PlayerRoom,p.Z,_hasHorizontalCap),p.X,p.Y,p.Z);
             _seedInput=input; _seedKnown=true;
@@ -272,6 +277,59 @@ namespace ClassicUO.Game.Occlusion
             _buildingSeeds[cacheKey]=found ? result : default;
             return result;
         }
+        // The largest courtyard that belongs to the building around it, in tiles. A keep's ward
+        // (Serpent's Hold, 256) is open ground: its covered gate and wall walks stay.
+        internal const int CourtyardTiles=144;
+
+        // A small courtyard is a hole in its building's roof: from it the building lifts as from its
+        // rooms (Papua's healer). The room is the one nearest the middle of the hole, of the building
+        // with the most floor around it, so every tile of the courtyard has the same policy.
+        private (SpatialStamp Room,int X,int Y,int Z)? CourtyardSeed(int x,int y,int z)
+        {
+            if (!_world.Enclosures.TopologyAvailable) return null;
+            var hole=RoofHole(x,y,CourtyardTiles,(tx,ty) =>
+                Pieces(tx,ty).Any(p => p.Shape?.Class is PieceClass.Floor or PieceClass.Roof && p.Obj.Z+p.Shape.Top>z+EnclosureConstants.RoomClearance));
+            if (hole==null) return null;
+            int cx=hole.Sum(t => t.X)/hole.Count,cy=hole.Sum(t => t.Y)/hole.Count;
+            // The roof's edge, the wall under it and the room behind it.
+            var around=new HashSet<(int X,int Y)>();
+            foreach (var (tx,ty) in hole)
+                for (int dy=-RoofOverhang;dy<=RoofOverhang;dy++) for (int dx=-RoofOverhang;dx<=RoofOverhang;dx++)
+                    if (!hole.Contains((tx+dx,ty+dy))) around.Add((tx+dx,ty+dy));
+            var rooms=new List<(ulong Building,int Distance,SpatialStamp Room,int X,int Y)>();
+            foreach (var (tx,ty) in around)
+            {
+                var tables=_world.Enclosures.Store.AuthoritativeAt(_world.MapIndex,tx,ty);
+                var room=LocateTopology(tables,tx,ty,z,default);
+                if (!room.Known || !Indoor(room) || Math.Abs(room.Floor-z)>StoreyStep) continue;
+                var graph=tables.Select(t => Graph(t)).FirstOrDefault(g => g.Holds(room.VolumeId));
+                if (graph!=null) rooms.Add((graph.BuildingOf(room.VolumeId),(tx-cx)*(tx-cx)+(ty-cy)*(ty-cy),room,tx,ty));
+            }
+            if (rooms.Count==0) return null;
+            var (_,_,nearest,sx,sy)=rooms.GroupBy(r => r.Building).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).First()
+                .OrderBy(r => r.Distance).ThenBy(r => r.X).ThenBy(r => r.Y).First();
+            var at=_world.Enclosures.Store.AuthoritativeAt(_world.MapIndex,sx,sy);
+            return BuildingSeed(at,CanonicalStorey(at,nearest,nearest.Floor,_hasHorizontalCap),sx,sy,nearest.Floor);
+        }
+
+        // The tiles under open sky around (X, Y) that a roof closes in on every side; null when the
+        // open ground has more than LIMIT tiles or (X, Y) is itself COVERED.
+        internal static HashSet<(int X,int Y)> RoofHole(int x,int y,int limit,Func<int,int,bool> covered)
+        {
+            if (covered(x,y)) return null;
+            var hole=new HashSet<(int X,int Y)> { (x,y) };
+            var queue=new Queue<(int X,int Y)>(hole);
+            while (queue.TryDequeue(out var at))
+                foreach (var side in CardinalNeighbours)
+                {
+                    var next=(at.X+side.x,at.Y+side.y);
+                    if (hole.Contains(next) || covered(next.Item1,next.Item2)) continue;
+                    if (hole.Count==limit) return null;
+                    hole.Add(next); queue.Enqueue(next);
+                }
+            return hole;
+        }
+
         private PolicyKey CurrentKey() => Key(_world.MapIndex,CurrentSeed().Room);
 
         internal static bool RetainUnknown(SpatialStamp actual,bool ownedFootprint) => !actual.Known && ownedFootprint;
@@ -636,8 +694,30 @@ namespace ClassicUO.Game.Occlusion
                 foreach (var step in ExpandCeilingOwnershipSteps(Edge,_pendingLocate,seed,domain.X,domain.Y,
                     domain.Radius,caps,Partition,(x,y)=>architecture.Contains((x,y)),Ceiling,_nextWeatherCells,
                     pitchedRoof:PitchedRoof,walked:walked,stood:stood,ownVolume:volumes.Contains,drops:drops)) yield return step;
+                // A cellar's ceiling is the ground: what stands on it is in the way whole, not only over
+                // the cellar's own tiles (the tower over Yew's hid the player behind the rest of it).
+                var overhead=new HashSet<(int,int)>();
+                if (caps.Count!=0)
+                    foreach (var table in Tables(_x,_y))
+                    {
+                        var graph=Graph(table,inputs);
+                        var above=BuildingsOnGround(table,graph,caps.Keys,seed.Cap,OnLand);
+                        if (above.Count==0) continue;
+                        // The cellar's stairwell reaches into the building: it is cut at the ground too.
+                        foreach (var at in caps.Keys.Where(t => caps[t]>seed.Cap).ToArray()) { caps[at]=seed.Cap; overhead.Add(at); }
+                        foreach (var room in table.Rooms)
+                        {
+                            yield return true;
+                            ulong volume=Volume(table,room);
+                            if (room.Boundary || !Indoor(room) || !graph.InBuildings(volume,above)) continue;
+                            volumes.Add(volume);
+                            foreach (var at in Tiles(OnGround(room,seed.Cap),(_x,_y,viewRange)))
+                                { overhead.Add(at); if (caps.TryAdd(at,seed.Cap)) rooms.Add(at); }
+                        }
+                    }
                 bool OwnWall(int x,int y)
                 {
+                    if (overhead.Contains((x,y))) return false; // earth from the cellar's floor up, not a wall
                     int own=caps.TryGetValue((x,y),out int known)?known:seed.Cap;
                     return PartitionColumn(x,y) is { } column && Array.Exists(column.Regions,region => BlocksPartition(region,seed.Floor,own));
                 }
@@ -1066,15 +1146,19 @@ namespace ClassicUO.Game.Occlusion
                     {
                         if (obj.Z!=box.Cap) continue;
                         int sx=obj is Item placed?placed.SubX:0,sy=obj is Item placedY?placedY.SubY:0;
-                        if (HorizontalCapOverlaps(box,x,y,obj.Z,shape,sx,sy))
+                        bool deck=shape?.Class==PieceClass.Block
+                            && Pieces(x,y).Any(p=>p.Shape?.Class==PieceClass.Floor && p.Obj.Z==obj.Z+shape.Top);
+                        if (HorizontalCapOverlaps(box,x,y,obj.Z,shape,sx,sy,deck))
                             return true;
                     }
             return false;
         }
 
-        internal static bool HorizontalCapOverlaps(RoomBox box,int x,int y,int z,StructuralShape shape,int subX=0,int subY=0)
+        // DECK: blocks with a floor laid on them are that floor's underside (the gate of Luna's inner
+        // castle); a flight of stairs overhead is not.
+        internal static bool HorizontalCapOverlaps(RoomBox box,int x,int y,int z,StructuralShape shape,int subX=0,int subY=0,bool deck=false)
         {
-            if (z!=box.Cap || shape?.Class is not (PieceClass.Floor or PieceClass.Roof)) return false;
+            if (z!=box.Cap || !deck && shape?.Class is not (PieceClass.Floor or PieceClass.Roof)) return false;
             int left=Math.Max(0,box.X0-x*22-subX),right=Math.Min(22,box.X1-x*22-subX);
             int top=Math.Max(0,box.Y0-y*22-subY),bottom=Math.Min(22,box.Y1-y*22-subY);
             if (left>=right || top>=bottom) return false;
@@ -1279,6 +1363,31 @@ namespace ClassicUO.Game.Occlusion
                 }
             }
             return best;
+        }
+
+        // The buildings of TABLE with a room's floor on the ground over TILES, the ceiling at CEILING of
+        // a cellar under them. GROUND (tile x, y and a height) says whether the land's surface is there.
+        internal static HashSet<ulong> BuildingsOnGround(RoomTable table,BuildingGraph graph,ICollection<(int,int)> tiles,int ceiling,
+            Func<int,int,int,bool> ground)
+        {
+            var above=new HashSet<ulong>();
+            foreach (var room in table.Rooms)
+                if (!room.Boundary && Indoor(room) && !above.Contains(graph.BuildingOf(Volume(table,room)))
+                    && Tiles(OnGround(room,ceiling))
+                        .Any(at => tiles.Contains(at) && ground(at.X,at.Y,ceiling)))
+                    above.Add(graph.BuildingOf(Volume(table,room)));
+            return above;
+        }
+
+        private static IEnumerable<RoomBox> OnGround(RoomRecord room,int ceiling) =>
+            room.Boxes.Where(b => Math.Abs(b.Floor-ceiling)<=BuildingGraph.StackStep);
+
+        private static IEnumerable<(int X,int Y)> Tiles(IEnumerable<RoomBox> boxes,(int X,int Y,int Radius)? near=null)
+        {
+            var (x,y,radius)=near ?? (0,0,1<<20);
+            foreach (var box in boxes)
+                for (int ty=Math.Max(y-radius,box.Y0/22);ty<=Math.Min(y+radius,(box.Y1-1)/22);ty++)
+                    for (int tx=Math.Max(x-radius,box.X0/22);tx<=Math.Min(x+radius,(box.X1-1)/22);tx++) yield return (tx,ty);
         }
 
         // A room built on a ceiling has most of its floor near it, not a storey or more below.
@@ -1671,7 +1780,8 @@ namespace ClassicUO.Game.Occlusion
                 }
             }
             // A corner where two cut walls meet, out of reach of the air diagonally (a thick
-            // corner pier: Umbra's upper storey stood on its four corners alone).
+            // corner pier: Umbra's upper storey stood on its four corners alone). One step only: repeated, it
+            // fills a hillside (285 trees went round a cave).
             var corners = new Dictionary<(int,int),int>();
             foreach (var entry in boundaryCaps)
                 foreach (var side in CardinalNeighbours)
@@ -1788,6 +1898,44 @@ namespace ClassicUO.Game.Occlusion
                     }
                 }
             }
+
+            // Paving laid all on wall tops, wide enough to walk, is a wall's walk (beside Luna's
+            // gate) and no room's ceiling. One course is a roof's edge, and a floor running on past
+            // the walls under it is the ceiling it looks like: both go with the room.
+            var seen = new HashSet<(int x, int y, int z, int graphic)>();
+            foreach (var ((x, y), cutoff) in caps)
+                foreach (var slab in read(x, y)?.Slabs ?? [])
+                {
+                    if (slab.Z < cutoff || slab.Z >= cutoff + EnclosureConstants.RoomClearance / 2
+                        || !Paves(x, y, slab) || !seen.Add((x, y, slab.Z, slab.Graphic))) continue;
+                    var run = new List<(int x, int y, int z, int graphic)> { (x, y, slab.Z, slab.Graphic) };
+                    bool walls = true, broad = false;
+                    for (int i = 0; i < run.Count; i++)
+                    {
+                        yield return true;
+                        var (atX, atY, _, _) = run[i];
+                        walls &= OnWall(atX, atY);
+                        foreach (int dx in new[] { -1, 1 }) foreach (int dy in new[] { -1, 1 })
+                            broad = broad || OnWall(atX + dx, atY) && OnWall(atX, atY + dy) && OnWall(atX + dx, atY + dy);
+                        foreach (var side in CardinalNeighbours.Append((x: 0, y: 0))) // a tile may hold two pieces
+                        {
+                            var next = (x: atX + side.x, y: atY + side.y);
+                            if (!caps.TryGetValue(next, out int cap) || cap > slab.Z) continue;
+                            foreach (var other in Paving(next.x, next.y))
+                                if (seen.Add((next.x, next.y, other.Z, other.Graphic))) run.Add((next.x, next.y, other.Z, other.Graphic));
+                        }
+                    }
+                    if (walls && broad) kept.UnionWith(run);
+
+                    RoofSurface[] Paving(int nx, int ny) => Array.FindAll(read(nx, ny)?.Slabs ?? [], other =>
+                        other.Z == slab.Z && Paves(nx, ny, other) && SameRoofMaterial(slab.Graphic, other.Graphic));
+
+                    bool OnWall(int nx, int ny) => Paving(nx, ny).Length != 0 && Array.Exists(read(nx, ny).Walls,
+                        wall => wall.Class == PieceClass.Wall && wall.Top == slab.Z);
+                }
+
+            bool Paves(int x, int y, RoofSurface slab) =>
+                IsFloor(read(x, y), slab) && placed?.Invoke(x, y, slab.Z, slab.Graphic) != false;
 
             static bool IsFloor(EnclosureColumn column, RoofSurface slab) =>
                 slab.Normal == RoofNormal.Flat && slab.Top == slab.Z && !Array.Exists(column.Roofs,

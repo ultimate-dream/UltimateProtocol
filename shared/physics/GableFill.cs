@@ -32,8 +32,11 @@ namespace Uohd.World
         public readonly int Thickness0, Thickness1;
         /// <summary>The wall's crown above its own Z (its structural top): the fill starts there.</summary>
         public readonly int Crown;
-        internal GableFillResult(ShapeGeometry geometry, FillPiece[] roofs, int[] partRoof, bool alongY, int t0, int t1, int crown)
-        { Geometry = geometry; Roofs = roofs; PartRoof = partRoof; AlongY = alongY; Thickness0 = t0; Thickness1 = t1; Crown = crown; }
+        /// <summary>A roof's open side: how far out (signed, in fine units from the tile's edge) it is also
+        /// closed level at the crown, to the wall the roof stops short of.</summary>
+        public readonly int Ledge;
+        internal GableFillResult(ShapeGeometry geometry, FillPiece[] roofs, int[] partRoof, bool alongY, int t0, int t1, int crown, int ledge)
+        { Ledge = ledge; Geometry = geometry; Roofs = roofs; PartRoof = partRoof; AlongY = alongY; Thickness0 = t0; Thickness1 = t1; Crown = crown; }
     }
 
     public sealed class GableFill
@@ -46,7 +49,7 @@ namespace Uohd.World
         private const int U = ShapeGeometry.Unit;
 
         // Which pieces get a fill, by structure alone (orientation and band): cached per graphic.
-        private struct Band { public bool Valid, AlongY; public int T0, T1, R0, R1; }
+        private struct Band { public bool Valid, AlongY; public int T0, T1, R0, R1, Ledge; }
         private readonly Dictionary<int, Band> _bands = new Dictionary<int, Band>();
         private readonly Dictionary<Key, GableFillResult> _cache = new Dictionary<Key, GableFillResult>();
         private readonly List<FillPiece> _read = new List<FillPiece>();
@@ -59,10 +62,11 @@ namespace Uohd.World
         /// <summary>
         /// The fill on top of `wall`, or null. `read(x, y, output)` appends the statics at a tile
         /// (and optionally a FillPiece.Land entry). A wall is filled when it is the top wall piece of
-        /// its column (a short course only when it stands on another wall), carries no floor at its
-        /// crown, stands at the outside of the roof canopy across its run (no roof two tiles out on
-        /// one side: gable ends and eaves, never interior partitions), and has detailed roof prisms
-        /// within Reach above its crown that come within the wall's thickness of it.
+        /// its column (a short course not when it stands on the ground or a floor), carries no floor at
+        /// its crown, is the outermost wall under the roof canopy across its run (gable ends and eaves,
+        /// never interior partitions), and has detailed roof prisms within Reach above its crown that
+        /// come within the wall's thickness of it. Where no wall qualifies, a roof closes its own open
+        /// side (RoofEnd), so a building is closed whatever its map gets wrong.
         /// </summary>
         public GableFillResult Get(FillPiece wall, Action<int, int, List<FillPiece>> read)
         {
@@ -74,10 +78,10 @@ namespace Uohd.World
             int crown = wall.Z + structure.Top;
             // The column: the wall must be its top piece, and no floor may rest on its crown.
             _read.Clear(); read(wall.X, wall.Y, _read);
-            bool stacked = false;
+            bool stacked = false, grounded = false;
             foreach (var p in _read)
             {
-                if (p.Graphic == FillPiece.Land) { if (p.Z >= crown - 2) { return null; } continue; }
+                if (p.Graphic == FillPiece.Land) { if (p.Z >= crown - 2) { return null; } grounded |= p.Z >= wall.Z - 2; continue; }
                 if (p.Graphic == wall.Graphic && p.Z == wall.Z) { continue; }
                 var other = Shapes.GetStructure(p.Graphic);
                 if (other == null) { continue; }
@@ -86,9 +90,14 @@ namespace Uohd.World
                     if (p.Z > wall.Z && p.Z <= crown + Reach) { return null; }
                     if (p.Z < wall.Z && p.Z + other.Top >= wall.Z - 1) { stacked = true; }
                 }
-                else if (other.Class == "floor" && p.Z >= crown - 2 && p.Z <= crown + Reach) { return null; }
+                else if (other.Class == "floor")
+                {
+                    if (p.Z >= crown - 2 && p.Z <= crown + Reach) { return null; }
+                    grounded |= p.Z <= wall.Z && p.Z >= wall.Z - 3;
+                }
             }
-            if (structure.Class == "lowWall" && !stacked) { return null; }
+            // A low piece standing on the ground or a floor is a fence or a railing.
+            if (structure.Class == "lowWall" && !stacked && grounded) { return null; }
             if (!AtCanopyEdge(wall, band.AlongY, crown, read)) { return null; }
             // The roofs that may close it.
             _roofs.Clear();
@@ -107,50 +116,110 @@ namespace Uohd.World
         }
 
         /// <summary>
-        /// The open end of a roof over a lower one (a wing whose ridge runs in over the main roof, a
-        /// T): nothing stands there on the map, since no wall is seen from the classic view. The end
-        /// is closed from the lower roof's surface up to this one's underside. Across its run the
-        /// roof ends where the next tile has no roof reaching it, only a lower one; where a wall
-        /// stands or closes up there, it is that wall's gable.
+        /// The open side of a roof that nothing on the map closes. Either its end runs in over a lower
+        /// roof (a wing meeting the main roof in a T), or it stops short of the wall it belongs to, or
+        /// that wall carries a neighbour's flat roof. The side is closed from the lower roof or the
+        /// wall's crown up to this roof's underside, and level from there out to the wall.
         /// </summary>
         private GableFillResult RoofEnd(FillPiece roof, Action<int, int, List<FillPiece>> read)
         {
+            bool alongX, alongY;
+            if (!RoofSlope(roof.Graphic, out alongX, out alongY)) { return null; }
             var geometry = RoofGeometry(roof.Graphic);
-            if (geometry == null) { return null; }
-            bool alongX = false, alongY = false;
-            foreach (var part in geometry.Parts)
-                if (part.Prism != null) { alongX |= part.Prism.Lower[0] != 0; alongY |= part.Prism.Lower[1] != 0; }
             if (alongX == alongY) { return null; } // level, or a hip or valley: no end
-            // A lower roof that carries on beneath this one covers its own storey: between them is
-            // the open air over that roof, not the inside of a building.
-            _read.Clear(); read(roof.X, roof.Y, _read);
-            foreach (var p in _read)
-                if (p.Graphic != FillPiece.Land && p.Z < roof.Z && p.Z >= roof.Z - Reach && RoofGeometry(p.Graphic) != null) { return null; }
-            for (int side = -1; side <= 1; side += 2)
+            for (int i = 0; i < 4; i++)
             {
-                int dx = alongY ? side : 0, dy = alongY ? 0 : side;
+                int dx = i < 2 ? 2 * i - 1 : 0, dy = i < 2 ? 0 : 2 * i - 5;
+                bool end = dx != 0 == alongY; // else the eave or the ridge
                 _read.Clear(); read(roof.X + dx, roof.Y + dy, _read);
-                int gap = 0, lower = int.MaxValue;
-                for (int run = 0; run <= Shapes.Cells; run += Shapes.Cells / 2)
+                int gap = 0, lower = int.MaxValue, under = int.MinValue;
+                bool covered = false;
+                // Sampled a little inside both tiles: a roof traced from its art is ragged at its edge.
+                for (int run = Ragged; run <= Shapes.Cells - Ragged; run += Shapes.Cells / 2 - Ragged)
                 {
-                    int x = alongY ? 11 + 11 * dx : run, y = alongY ? run : 11 + 11 * dy, next = int.MinValue;
+                    int inset = Shapes.Cells / 2 - Ragged;
+                    int x = dx != 0 ? 11 + inset * dx : run, y = dx != 0 ? run : 11 + inset * dy, next = int.MinValue;
                     foreach (var p in _read)
                     {
                         var other = p.Graphic == FillPiece.Land ? null : RoofGeometry(p.Graphic);
-                        if (other != null) { next = Math.Max(next, At(other, x - 22 * dx, y - 22 * dy, p.Z, true)); }
+                        if (other != null) { next = Math.Max(next, At(other, x - 2 * inset * dx, y - 2 * inset * dy, p.Z, true)); }
                     }
-                    int under = At(geometry, x, y, roof.Z, false);
-                    if (next == int.MinValue || under == int.MaxValue) { continue; }
-                    gap = Math.Max(gap, under - next); lower = Math.Min(lower, next);
+                    int bottom = At(geometry, x, y, roof.Z, false);
+                    if (bottom != int.MaxValue) { under = Math.Max(under, bottom); }
+                    if (next == int.MinValue || bottom == int.MaxValue) { continue; }
+                    covered = true; gap = Math.Max(gap, bottom - next); lower = Math.Min(lower, next);
                 }
-                if (gap <= 0 || gap > Reach * U || Walled(roof, dx, dy, lower, read)) { continue; }
+                int far = 0; // how far out it is closed level, in fine units from the tile's edge
+                if (!covered) { lower = OuterWall(roof, dx, dy, under, read, out far); gap = under - lower; }
+                if (covered && !end || lower == int.MaxValue || gap <= 0 || gap > Reach * U
+                    || Storey(roof, lower, under, read) || Walled(roof, dx, dy, lower, covered, read)) { continue; }
                 _roofs.Clear(); _roofs.Add(roof);
-                int edge = side < 0 ? 0 : Shapes.Cells - EndThickness;
-                return Cached(roof, new Band { Valid = true, AlongY = alongY, T0 = edge, T1 = edge + EndThickness, R0 = 0, R1 = Shapes.Cells },
+                int edge = dx + dy < 0 ? 0 : Shapes.Cells - EndThickness;
+                return Cached(roof, new Band { Valid = true, AlongY = dx != 0, T0 = edge, T1 = edge + EndThickness, R0 = 0, R1 = Shapes.Cells, Ledge = (dx + dy) * far },
                     (int)ShapeGeometry.FloorDiv(lower, U) - roof.Z);
             }
             return null;
         }
+
+        // How far past its last row a roof is taken to belong to the wall there, in tiles.
+        public const int ShortReach = 3;
+
+        /// <summary>How far Get reads from its piece, in tiles, besides the roofs over a wall: a roof
+        /// asks the wall next to it, which looks for the edge of its own canopy.</summary>
+        public const int ReadReach = 1 + Eaves;
+
+        // The crown (fixed-point) of the nearest building wall running along the open side of `roof`,
+        // up to ShortReach tiles out with no roof in between, or int.MaxValue.
+        private int OuterWall(FillPiece roof, int dx, int dy, int under, Action<int, int, List<FillPiece>> read, out int far)
+        {
+            far = 0;
+            for (int step = 1; step <= ShortReach; step++)
+            {
+                _read.Clear(); read(roof.X + step * dx, roof.Y + step * dy, _read);
+                int crown = int.MaxValue;
+                foreach (var p in _read)
+                {
+                    var s = p.Graphic == FillPiece.Land ? null : Shapes.GetStructure(p.Graphic);
+                    if (s == null) { continue; }
+                    if (RoofGeometry(p.Graphic) != null) { return int.MaxValue; }
+                    if (s.Class != "wall" && s.Class != "opening" || (p.Z + s.Top) * U > under || p.Z > roof.Z) { continue; }
+                    var band = BandOf(p.Graphic, s);
+                    if (!band.Valid || band.AlongY != (dx != 0) || crown != int.MaxValue && p.Z + s.Top <= crown) { continue; }
+                    crown = p.Z + s.Top;
+                    far = (step - 1) * Shapes.Cells + (dx + dy > 0 ? band.T0 : Shapes.Cells - band.T1);
+                }
+                if (crown != int.MaxValue) { return crown * U; }
+            }
+            return int.MaxValue;
+        }
+
+        // Whether a floor or a roof lies under this one above the level its side would be closed from:
+        // the space between them is open air or a storey of its own, not the inside of the gable.
+        private bool Storey(FillPiece roof, int lower, int under, Action<int, int, List<FillPiece>> read)
+        {
+            _read.Clear(); read(roof.X, roof.Y, _read);
+            foreach (var p in _read)
+            {
+                var s = p.Graphic == FillPiece.Land || p.Z >= roof.Z ? null : Shapes.GetStructure(p.Graphic);
+                if (s == null) { continue; }
+                if (s.Class == "floor" ? (p.Z + 2) * U >= lower : RoofGeometry(p.Graphic) != null && p.Z >= roof.Z - Reach) { return true; }
+            }
+            return false;
+        }
+
+        /// <summary>Whether `graphic` is a detailed roof, and the axes its underside slopes along.</summary>
+        public static bool RoofSlope(int graphic, out bool alongX, out bool alongY)
+        {
+            alongX = alongY = false;
+            var geometry = RoofGeometry(graphic);
+            if (geometry == null) { return false; }
+            foreach (var part in geometry.Parts)
+                if (part.Prism != null) { alongX |= part.Prism.Lower[0] != 0; alongY |= part.Prism.Lower[1] != 0; }
+            return true;
+        }
+
+        /// <summary>How far a roof's footprint may start inside its tile, in fine units.</summary>
+        public const int Ragged = 5;
 
         // How thick a wall-less end is closed, in fine units: as a gable course.
         private const int EndThickness = 2;
@@ -170,7 +239,7 @@ namespace Uohd.World
 
         // Whether a wall stands above the lower roof at the end (the tile itself and the ones on
         // either side of it), or one below closes up to the roof.
-        private bool Walled(FillPiece roof, int dx, int dy, int lower, Action<int, int, List<FillPiece>> read)
+        private bool Walled(FillPiece roof, int dx, int dy, int lower, bool covered, Action<int, int, List<FillPiece>> read)
         {
             for (int step = -1; step <= 1; step++)
             {
@@ -178,22 +247,28 @@ namespace Uohd.World
                 foreach (var p in _walls)
                 {
                     var s = p.Graphic == FillPiece.Land || p.Z > roof.Z + 3 ? null : Shapes.GetStructure(p.Graphic);
-                    if (s != null && WallLike(s) && ((p.Z + s.Top) * U > lower || Fillable(s) && Get(p, read) != null)) { return true; }
+                    if (s == null || !WallLike(s)) { continue; }
+                    // Beside a wall of its own only one running along the side closes it.
+                    var band = BandOf(p.Graphic, s);
+                    if (!covered && band.Valid && band.AlongY != (dx != 0)) { continue; }
+                    if ((p.Z + s.Top - 2) * U > lower || Fillable(s) && Get(p, read) != null) { return true; }
                 }
             }
             return false;
         }
 
+        private const int Header = 5; // the key's entries before its roofs
         private GableFillResult Cached(FillPiece wall, Band band, int crown)
         {
             // Look the inputs up without allocating (physics queries this every step).
-            int length = 3 + _roofs.Count * 4;
+            int length = Header + _roofs.Count * 4;
             if (_scratch.Length < length) { _scratch = new int[Math.Max(length, _scratch.Length * 2)]; }
-            _scratch[0] = wall.Graphic; _scratch[1] = band.T0; _scratch[2] = crown;
+            _scratch[0] = wall.Graphic; _scratch[1] = band.T0; _scratch[2] = crown; _scratch[3] = band.Ledge; _scratch[4] = band.AlongY ? 1 : 0;
             for (int i = 0; i < _roofs.Count; i++)
             {
-                _scratch[3 + i * 4] = _roofs[i].Graphic; _scratch[4 + i * 4] = _roofs[i].X - wall.X;
-                _scratch[5 + i * 4] = _roofs[i].Y - wall.Y; _scratch[6 + i * 4] = _roofs[i].Z - wall.Z;
+                int at = Header + i * 4;
+                _scratch[at] = _roofs[i].Graphic; _scratch[at + 1] = _roofs[i].X - wall.X;
+                _scratch[at + 2] = _roofs[i].Y - wall.Y; _scratch[at + 3] = _roofs[i].Z - wall.Z;
             }
             var key = new Key(_scratch, length);
             GableFillResult result;
@@ -223,19 +298,28 @@ namespace Uohd.World
             return g != null && g.Detailed && g.RoofPitch >= 0 && g.Parts.Length > 0 ? g : null;
         }
 
-        // Two tiles out across the run, on at least one side, no roof of this storey: the wall is at
-        // the outside of its canopy. A partition has the same roof over both sides.
+        // Going out across the run on at least one side, the roof ends before another wall stands
+        // under it: the wall is at the outside of its canopy, however deep the eaves. A partition has
+        // the same roof over both sides.
+        private const int Eaves = 4;
         private bool AtCanopyEdge(FillPiece wall, bool alongY, int crown, Action<int, int, List<FillPiece>> read)
         {
             for (int side = -1; side <= 1; side += 2)
-            {
-                int x = wall.X + (alongY ? 2 * side : 0), y = wall.Y + (alongY ? 0 : 2 * side);
-                _read.Clear(); read(x, y, _read);
-                bool roof = false;
-                foreach (var p in _read)
-                    if (p.Graphic != FillPiece.Land && p.Z > wall.Z && p.Z <= crown + 2 * Reach && RoofGeometry(p.Graphic) != null) { roof = true; break; }
-                if (!roof) { return true; }
-            }
+                for (int step = 1; step <= Eaves; step++)
+                {
+                    _read.Clear(); read(wall.X + (alongY ? step * side : 0), wall.Y + (alongY ? 0 : step * side), _read);
+                    bool roof = false, inside = false;
+                    foreach (var p in _read)
+                    {
+                        if (p.Graphic == FillPiece.Land) { continue; }
+                        roof |= p.Z > wall.Z && p.Z <= crown + 2 * Reach && RoofGeometry(p.Graphic) != null;
+                        var s = Shapes.GetStructure(p.Graphic);
+                        inside |= s != null && (s.Class == "door" || WallLike(s) && BandOf(p.Graphic, s).AlongY == alongY)
+                            && p.Z <= crown && p.Z + s.Top >= wall.Z;
+                    }
+                    if (step > 1 && !roof) { return true; }
+                    if (inside && step > 1) { break; }
+                }
             return false;
         }
 
@@ -322,7 +406,7 @@ namespace Uohd.World
         private static GableFillResult Build(FillPiece wall, Band band, int crown, FillPiece[] roofs)
         {
             long t0 = (long)band.T0 * U, t1 = (long)band.T1 * U;
-            long contact = Math.Max(2, band.T1 - band.T0) * (long)U;
+            long contact = Math.Max(Ragged, band.T1 - band.T0) * (long)U;
             long crownF = (long)crown * U;
             var prisms = new List<Prism>();
             for (int r = 0; r < roofs.Length; r++)
@@ -343,6 +427,10 @@ namespace Uohd.World
                     if (polygon.Count < 3) { continue; }
                     long lo = long.MaxValue, hi = long.MinValue;
                     foreach (var p in polygon) { long u = band.AlongY ? p.Y : p.X; lo = Math.Min(lo, u); hi = Math.Max(hi, u); }
+                    // A roof traced ragged along the run still covers its tile.
+                    long start = band.AlongY ? oy : ox, end = start + Shapes.Cells * U;
+                    if (lo > start && lo <= start + Ragged * U) { lo = start; }
+                    if (hi < end && hi >= end - Ragged * U) { hi = end; }
                     lo = Math.Max(lo, (long)band.R0 * U); hi = Math.Min(hi, (long)band.R1 * U);
                     if (hi <= lo) { continue; }
                     var lower = prism.Lower;
@@ -395,11 +483,18 @@ namespace Uohd.World
                 foreach (var piece in pieces) { Emit(parts, partRoof, piece, a, crownF, a.Roof); }
             }
             if (parts.Count == 0) { return null; }
+            if (band.Ledge != 0)
+            {
+                long a = band.Ledge > 0 ? t0 : (long)band.Ledge * U, b = band.Ledge > 0 ? (long)(Shapes.Cells + band.Ledge) * U : t1;
+                long r0 = (long)band.R0 * U, r1 = (long)band.R1 * U;
+                Add(parts, partRoof, Hull(new List<P> { Point(band.AlongY, a, r0), Point(band.AlongY, b, r0), Point(band.AlongY, b, r1), Point(band.AlongY, a, r1) }),
+                    new[] { 0, 0, 1, (int)crownF - U }, new[] { 0, 0, 1, (int)crownF }, 0);
+            }
             var relative = new FillPiece[roofs.Length];
             for (int r = 0; r < roofs.Length; r++) { relative[r] = new FillPiece(roofs[r].Graphic, roofs[r].X - wall.X, roofs[r].Y - wall.Y, roofs[r].Z - wall.Z); }
             var geometryResult = new ShapeGeometry("gable-fill", "inferred", null, "none",
                 new[] { new ShapeMaterial("gable-fill", true, false, new ShapeTransmission(0, 0, 0)) }, parts.ToArray());
-            return new GableFillResult(geometryResult, relative, partRoof.ToArray(), band.AlongY, band.T0, band.T1, crown);
+            return new GableFillResult(geometryResult, relative, partRoof.ToArray(), band.AlongY, band.T0, band.T1, crown, band.Ledge);
         }
 
         private static P Point(bool alongY, long across, long run) { return alongY ? new P(across, run) : new P(run, across); }

@@ -102,7 +102,9 @@ namespace ClassicUO.Game.GameObjects
                 case Item { IsMulti: false, OnGround: true } it: data = it.ItemData; break;
                 default: data = default; return false;
             }
-            return data.Height == 0 && !data.IsSurface && !data.IsWet;
+            // A second course of zero-height roof art (e.g. Queen's City)
+            // must not attach to the roof below it along the classic view ray.
+            return data.Height == 0 && !data.IsSurface && !data.IsWet && !data.IsRoof;
         }
 
         private static bool WallSpans(Map.Map map, int x, int y, int z)

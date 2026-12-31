@@ -133,14 +133,14 @@ namespace ClassicUO.Game.WorldModels
             return cache.Result=FillTo(wall,source,cache);
         }
 
-        // The face closing a roof's open end over a lower roof (GableFill.RoofEnd), finished like the
-        // building's other gable: the wall at the far end of this row of the roof, else the nearest
-        // wall under its eaves.
+        // The face closing a roof's open side (GableFill.RoofEnd), finished like the building's other
+        // gable: the wall at the far end of this row of the roof, else the nearest wall under its
+        // eaves, else the wall it stops short of. A ledge out to that wall is the same face laid flat.
         private static WorldModel RoofEnd(GameObject roof,WorldModel source,GableFillResult fill)
         {
             int inward=fill.Thickness0==0?1:-1;
             var (dx,dy)=fill.AlongY?(inward,0):(0,inward);
-            if((WallAlong(roof,dx,dy)??WallAlong(roof,dy,dx)??WallAlong(roof,-dy,-dx)) is not { } wall) return null;
+            if((WallAlong(roof,dx,dy)??WallAlong(roof,dy,dx)??WallAlong(roof,-dy,-dx)??WallAlong(roof,-dx,-dy,GableFill.ShortReach)) is not { } wall) return null;
             bool plaster=WorldModelPlaster.IsGableCourse(wall.Graphic)||WorldModelPlaster.IsOpening(wall.Graphic)
                 ||SameName(wall.Graphic,WorldModelPlaster.EastWall);
             var finish=plaster?default:NativeFinish(wall.Graphic,fill.AlongY);
@@ -151,11 +151,39 @@ namespace ClassicUO.Game.WorldModels
             }
             var slab=Slab(fill.AlongY,fill.Thickness0,fill.Thickness1);
             var sections=Sections(slab,new[]{new Cover(source,Vector3.Zero)},out bool alongY,out float low,out float high);
-            return GableSurface(roof,slab,fill.Crown,sections,alongY,low,high,finish);
+            // A roof traced ragged along the run still covers its tile (GableFill.Ragged): what it
+            // left out stood up beside it as spikes.
+            if(sections.Count==0) return null;
+            int first=0,last=0;
+            for(int i=1;i<sections.Count;i++)
+            { if(sections[i].Low<sections[first].Low) first=i;if(sections[i].High>sections[last].High) last=i; }
+            if(sections[first].Low<=low+GableFill.Ragged) sections[first]=sections[first] with { Low=low };
+            if(sections[last].High>=high-GableFill.Ragged) sections[last]=sections[last] with { High=high };
+            var face=GableSurface(roof,slab,fill.Crown,sections,alongY,low,high,finish);
+            if(fill.Ledge==0) return face;
+            var level=new List<RoofSection>{new(low,high,0,fill.Crown+Math.Abs(fill.Ledge))};
+            var ledge=GableSurface(roof,slab,fill.Crown,level,alongY,low,high,finish);
+            return ledge==null?face:Joined(face,LaidFlat(ledge,alongY,fill.Ledge<0?0:22,Math.Sign(fill.Ledge),fill.Crown));
         }
 
-        // The first wall met from `roof`'s tile along its own row of roof, to one tile past its end.
-        private static GameObject WallAlong(GameObject roof,int dx,int dy)
+        // An upright slab turned over its foot at `edge` across the run, to reach out level at `crown`.
+        internal static WorldModel LaidFlat(WorldModel slab,bool alongY,float edge,int side,float crown)
+        {
+            var vertices=new WorldModel.Vertex[slab.Vertices.Length];
+            for(int i=0;i<vertices.Length;i++)
+            {
+                var v=slab.Vertices[i];
+                Vector3 Turn(Vector3 p) => alongY?new(side*p.Z,p.Y,-side*p.X):new(p.X,side*p.Z,-side*p.Y);
+                var foot=alongY?new Vector3(edge,0,crown):new Vector3(0,edge,crown);
+                // Half a slab lower than its foot, so its faces lie in no wall top's plane.
+                vertices[i]=v with { Position=Turn(v.Position-foot)+foot-Vector3.UnitZ,Normal=Turn(v.Normal) };
+            }
+            return new WorldModel(vertices,slab.Indices,slab.Page,exactTile:true);
+        }
+
+        // The first wall met from `roof`'s tile along its own row of roof, to one tile past its end
+        // (or up to `gap` tiles past it).
+        private static GameObject WallAlong(GameObject roof,int dx,int dy,int gap=1)
         {
             for(int step=0;step<=RunReach;step++)
             {
@@ -168,7 +196,7 @@ namespace ClassicUO.Game.WorldModels
                     if(shape?.Class is PieceClass.Wall or PieceClass.LowWall&&!IsWindow(o,shape)&&(wall==null||o.Z>wall.Z)) wall=o;
                 }
                 if(wall!=null) return wall;
-                if(!covered) return null;
+                if(!covered&&--gap<=0) return null;
             }
             return null;
         }
@@ -1561,6 +1589,9 @@ namespace ClassicUO.Game.WorldModels
             low=alongY?bounds.Min.Y:bounds.Min.X;high=alongY?bounds.Max.Y:bounds.Max.X;
             float lo=low,hi=high;
             var sections=new List<RoofSection>();
+            // A moving view cuts many roof triangles per frame. Keep the
+            // three edges on the stack and reuse them for every triangle.
+            Span<(Vector3, Vector3)> edges = stackalloc (Vector3, Vector3)[3];
             foreach(var cover in roofs)
                 for(int i=0;i<cover.Model.Indices.Length;i+=3)
                 {
@@ -1571,7 +1602,8 @@ namespace ClassicUO.Game.WorldModels
                     float area=Cross(b-a,c-a);if(Math.Abs(area)<.001f)continue;
                     Vector3 Point(float u)=>ay?new(center,u,0):new(u,center,0);
                     float u0=lo,u1=hi,sign=Math.Sign(area);
-                    foreach(var edge in new[]{(a,b),(b,c),(c,a)})
+                    edges[0]=(a,b); edges[1]=(b,c); edges[2]=(c,a);
+                    foreach(var edge in edges)
                     {
                         float d0=sign*Cross(edge.Item2-edge.Item1,Point(u0)-edge.Item1)+.001f;
                         float d1=sign*Cross(edge.Item2-edge.Item1,Point(u1)-edge.Item1)+.001f;
