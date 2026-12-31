@@ -21,6 +21,28 @@ namespace Uohd.Physics
         public readonly sbyte Roll, Pitch;
         public readonly bool Active, Flapping;
 
+        // Powered flight tops out at 245. A reserved speed keeps v4 peers
+        // tracking position and processing touchdown even without the pose.
+        private const byte IcarianRise = 0xFD;
+        private const byte FreeFall = 0xFE;
+        public bool Ascending => Active && Speed == IcarianRise;
+        public bool Ballistic => Ascending || Falling;
+        public static FlightFrame Icarian(JumpPoint point, byte heading, sbyte pitch) =>
+            new FlightFrame(heading, point, IcarianRise, 0, pitch, true, false);
+        public bool Falling => Active && Speed == FreeFall;
+        public bool Crash => !Active && Speed == FreeFall;
+        public static FlightFrame Fall(JumpPoint point, byte heading) =>
+            new FlightFrame(heading, point, FreeFall, 0, 0, true, false);
+        public static FlightFrame Impact(JumpPoint point, byte facing) =>
+            new FlightFrame(point, facing, FreeFall, 0, 0, false, false);
+
+        // Inactive frames have no airspeed. Reuse that byte for a touchdown
+        // cue so older clients still process the ordinary end of flight.
+        private const byte ForcedContact = 0xFF;
+        public bool ForcedLanding => !Active && Speed == ForcedContact;
+        public static FlightFrame Touchdown(JumpPoint point, byte facing, bool forced) =>
+            new FlightFrame(point, facing, forced ? ForcedContact : (byte)0, 0, 0, false, false);
+
         // Ordinary movement and the client's tile list still use signed-byte Z.
         // Leave room for the mobile's head. Only the flight frame carries full altitude.
         public JumpPoint WorldPoint => Active && Point.Z > FlightWire.MobileZLimit
@@ -44,6 +66,23 @@ namespace Uohd.Physics
     public static class FlightWire
     {
         public const int TickMs = 100;
+
+        // A press and release can both arrive before a client frame or shard
+        // tick. Keep one tap per axis. A quick reversal must not become a
+        // two-key brake. Land is handled separately as a one-shot request.
+        public static FlightKeys MergeTaps(FlightKeys pending, FlightKeys keys)
+        {
+            const FlightKeys bank = FlightKeys.Left | FlightKeys.Right;
+            const FlightKeys pitch = FlightKeys.Up | FlightKeys.Down;
+            if ((keys & bank) != 0) pending &= ~bank;
+            if ((keys & pitch) != 0) pending &= ~pitch;
+            return pending | keys;
+        }
+
+        public const short IcarianBuff = 0x7000;
+        public const int IcarianDurationMs = 7000;
+        public const int IcarianAltitude = 400;
+        public const int FallThreshold = 20; // One story in world Z.
         // The powered clip has ten intervals. Integrate the same cadence for
         // wing impulses on the shard and pose sampling on the client.
         public static float WingKeysPerMs(int speed) => .010f + speed * .00005f;
@@ -68,6 +107,8 @@ namespace Uohd.Physics
         // without confusing ordinary Fey Wings with flight equipment.
         public const int LegacyAngelWingGraphic = 0x5726;
         public const int AngelWingGraphic = 0x6FFE;
+        public const int HermesWingGraphic = 0x6FFD;
+        public static bool IsWingGraphic(int graphic) => graphic == AngelWingGraphic || graphic == HermesWingGraphic;
         public static bool CanWearWings(int body) => body == 400 || body == 401;
 
         public static bool HasWings(int body)

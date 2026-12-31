@@ -8,6 +8,22 @@ namespace Server
 {
     public partial class Mobile
     {
+        private long? _icarianUntil;
+        public bool HasIcarianFlight => _icarianUntil is long until && unchecked(Core.TickCount - until) < 0;
+
+        public bool TryGrantIcarianFlight()
+        {
+            if (!Server.Movement.Movement.FlightEnabled || !CanJump || Mounted || _jumpInProgress ||
+                _flight != null || !AllowJump(Direction))
+            {
+                return false;
+            }
+            _icarianUntil = unchecked(Core.TickCount + FlightWire.IcarianDurationMs);
+            return true;
+        }
+
+        protected void ClearIcarianFlight() => _icarianUntil = null;
+
         private bool _jumpInProgress;
         private long? _nextJumpTime;
         private CharacterJump _landingJump;
@@ -76,6 +92,25 @@ namespace Server
             var map = Map;
             var terrain = new MapSphereTerrain(map);
             int movementBeatMs = ComputeMovementSpeed(Direction, false);
+            if (HasIcarianFlight && !mounted && Server.Movement.Movement.FlightEnabled)
+            {
+                if (!AllowJump((Direction)(facing >> 1)) || start.Z >= FlightWire.IcarianAltitude ||
+                    !CreatureFlight.Clear(terrain, start, new JumpPoint(start.X, start.Y, start.Z + 1)))
+                {
+                    SendJump(state, default);
+                    return;
+                }
+                // A targeted jump selects a heading, never a client-supplied speed.
+                if (moving || dx != 0 || dy != 0)
+                {
+                    GetFineStepDelta(facing, FineUnitsPerTile, out dx, out dy);
+                }
+                var arc = CharacterFall.IcarianLaunch(start, (byte)facing, dx, dy, movementBeatMs);
+                DisruptiveAction();
+                ProcessDelta();
+                StartBallisticFlight(arc, Location);
+                return;
+            }
             CharacterJump jump;
             bool accepted = moving && targetX < 0
                 ? TryPlanForwardJump(map, terrain, start, (byte)facing, movementBeatMs, mounted, running, out jump)

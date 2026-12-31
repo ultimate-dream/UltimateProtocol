@@ -21,6 +21,24 @@ public class CreatureFlightTests
         Assert.Equal(FlightKeys.None, input.Take());
     }
 
+    [Fact]
+    public void SteeringTapsSurviveReleaseBetweenTicksAndReversalsDoNotBrake()
+    {
+        var input = new FlightInput();
+        input.Receive(FlightKeys.Up | FlightKeys.Left);
+        input.Receive(FlightKeys.None);
+        input.Receive(FlightKeys.Right);
+        input.Receive(FlightKeys.None);
+        Assert.Equal(FlightKeys.Up | FlightKeys.Right, input.Take());
+        Assert.Equal(FlightKeys.None, input.Take());
+        input.Receive(FlightKeys.Left | FlightKeys.Right);
+        Assert.Equal(FlightKeys.Left | FlightKeys.Right, input.Take());
+        input.Receive(FlightKeys.Land);
+        input.Receive(FlightKeys.Left);
+        Assert.Equal(FlightKeys.Land, input.Take());
+        Assert.Equal(FlightKeys.Left, input.Take());
+    }
+
     [Theory]
     [InlineData(FlightKeys.Flap)]
     [InlineData(FlightKeys.Down)]
@@ -174,17 +192,19 @@ public class CreatureFlightTests
         Assert.False(motion.Advance(FlightKeys.None).Flapping);
     }
 
-    [Fact]
-    public void AFullSpeedDiveBrakesBeforeContactFromEveryHeight()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFullSpeedDiveBrakesBeforeContactFromEveryHeight(bool hermes)
     {
         for (int z = 50; z <= FlightWire.Ceiling; z++)
         {
-            var motion = new CreatureFlight(new JumpPoint(2200, 2200, z), 4);
+            var motion = new CreatureFlight(new JumpPoint(2200, 2200, z), 4, hermes);
             for (int i = 0; i < 120 && motion.Frame.Point.Z > 0; i++)
             {
                 int previous = motion.Frame.Point.Z;
                 var frame = motion.Advance(FlightKeys.Up | FlightKeys.Flap,
-                    previous <= CreatureFlight.SupportProbeHeight ? 0 : null);
+                    previous <= motion.ProbeHeight ? 0 : null);
                 if (frame.Point.Z <= 0)
                 {
                     Assert.Equal(1, previous);
@@ -192,6 +212,51 @@ public class CreatureFlightTests
                 }
             }
             Assert.Equal(0, motion.Frame.Point.Z);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASteepDiveLandsWithinTheApproachTileEvenIfThePilotReleasesDive(bool hermes)
+    {
+        var motion = new CreatureFlight(new JumpPoint(2200, 2200, 300), 4, hermes);
+        for (int i = 0; i < 80 && motion.Frame.Point.Z > CreatureFlight.ApproachHeight; i++)
+            motion.Advance(FlightKeys.Up | FlightKeys.Flap, 0);
+        var approach = motion.Frame.Point;
+        Assert.InRange(approach.Z, 1, CreatureFlight.ApproachHeight);
+        for (int i = 0; i < 7 && motion.Frame.Point.Z > 0; i++)
+            motion.Advance(FlightKeys.None, 0);
+        Assert.Equal(0, motion.Frame.Point.Z);
+        Assert.Equal(0, motion.Frame.Speed);
+        Assert.InRange(motion.Frame.Point.X - approach.X, 0, CharacterJump.TileDistance / 2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void VerticalHoverDescentLandsInPlaceAndAPullUpCanAbort(bool pullUp)
+    {
+        var motion = new CreatureFlight(new JumpPoint(2200, 2200, 0), 4);
+        for (int i = 0; i < 18; i++)
+            motion.Advance(FlightKeys.Left | FlightKeys.Right, 0);
+        Assert.Equal(0, motion.Frame.Speed);
+        var hover = motion.Frame.Point;
+        for (int i = 0; i < 16 && !motion.Landing; i++)
+            motion.Advance(FlightKeys.Up, 0);
+        Assert.True(motion.Landing);
+        Assert.Equal(hover.X, motion.Frame.Point.X);
+        if (pullUp)
+        {
+            motion.Advance(FlightKeys.Down | FlightKeys.Flap, 0);
+            Assert.False(motion.Landing);
+            Assert.True(motion.Drop().VZ > 0);
+        }
+        else
+        {
+            for (int i = 0; i < 7 && motion.Frame.Point.Z > 0; i++)
+                motion.Advance(FlightKeys.Up, 0);
+            Assert.Equal(new JumpPoint(hover.X, hover.Y, 0), motion.Frame.Point);
         }
     }
 
@@ -354,6 +419,19 @@ public class CreatureFlightTests
         Assert.False(FlightWire.TryDecode(FlightWire.Encode(1, frame)[5..], out _, out _));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LandingCueSurvivesTheEndOfFlight(bool forced)
+    {
+        var frame = FlightFrame.Touchdown(new JumpPoint(2200, 2200, -80), 4, forced);
+        var bytes = FlightWire.Encode(1, frame);
+        Assert.True(FlightWire.TryDecode(bytes[5..], out _, out var contact));
+        Assert.False(contact.Active);
+        Assert.Equal(forced, contact.ForcedLanding);
+        Assert.Equal(frame.Point, contact.Point);
+    }
+
     [Fact]
     public void InputIsStrictAndFramesPreserveSignedValues()
     {
@@ -427,22 +505,221 @@ public class CreatureFlightTests
         Assert.False(CreatureFlight.Clear(terrain, new JumpPoint(-22, 0, 26), new JumpPoint(22, 0, 18), airborne: true));
     }
 
+    [Fact]
+    public void HermesDoublesPoweredAirspeedAndKeepsTheWireInRange()
+    {
+        var silver = new CreatureFlight(new JumpPoint(2200, 2200, 320), 4);
+        var gold = new CreatureFlight(new JumpPoint(2200, 2200, 320), 4, true);
+        for (int i = 0; i < 60; i++)
+        {
+            silver.Advance(FlightKeys.Flap);
+            gold.Advance(FlightKeys.Flap);
+        }
+        Assert.InRange(gold.Frame.Speed - silver.Frame.Speed * 2, -1, 1);
+        for (int i = 0; i < 20; i++)
+        {
+            silver.Advance(FlightKeys.Up | FlightKeys.Flap);
+            gold.Advance(FlightKeys.Up | FlightKeys.Flap);
+        }
+        Assert.Equal(123, silver.Frame.Speed);
+        Assert.Equal(245, gold.Frame.Speed);
+        var bytes = FlightWire.Encode(1, gold.Frame);
+        Assert.True(FlightWire.TryDecode(bytes[5..], out _, out var decoded));
+        Assert.Equal(gold.Frame.Speed, decoded.Speed);
+    }
+
+    [Theory]
+    [InlineData(30, FlightKeys.None, true)]
+    [InlineData(60, FlightKeys.None, false)]
+    [InlineData(30, FlightKeys.Down, false)]
+    public void FencesBrakeOrLiftDependingOnPilotIntent(byte speed, FlightKeys keys, bool brake)
+    {
+        var terrain = new Barrier { Continuous = true, Obstacle = new SphereStatic
+            { Graphic = 0xABCD, Wall = true, Height = 10, Impassable = true } };
+        var from = new JumpPoint(-20, 0, 4);
+        var frame = new FlightFrame(new JumpPoint(-10, 0, 4), 4, speed, 0, 0, true, false);
+        Assert.True(CreatureFlight.TryRoute(terrain, from, frame, keys, out var next, out bool landing));
+        Assert.Equal(brake, landing);
+        Assert.Equal(brake ? 2 : 7, next.Z);
+        Assert.Equal(from.X, next.X);
+        terrain.Obstacle.Height = 24;
+        Assert.False(CreatureFlight.TryRoute(terrain, from, frame, FlightKeys.Down, out _, out _));
+    }
+
+    [Theory]
+    [InlineData(false, 10, 0)]
+    [InlineData(true, 10, 0)]
+    [InlineData(false, 38, 38)]
+    [InlineData(true, 54, 0)]
+    public void LiftRequiresClearTravelBeyondTheLip(bool roof, int dx, int dy)
+    {
+        var terrain = new Barrier { Continuous = true, Obstacle = new SphereStatic
+            { Graphic = 0xABCD, Wall = !roof, Roof = roof, Height = 10, Impassable = true } };
+        var from = new JumpPoint(-20, 0, 4);
+        var frame = new FlightFrame(new JumpPoint(from.X + dx, dy, 4), 4, 100, 0, 0, true, false);
+        Assert.True(CreatureFlight.TryRoute(terrain, from, frame, FlightKeys.None, out var next, out _));
+        Assert.True(next.Z > from.Z);
+        terrain.Width = 2;
+        Assert.False(CreatureFlight.TryRoute(terrain, from, frame, FlightKeys.None, out _, out _));
+    }
+
+    [Fact]
+    public void HarnessSteersAroundAPostAndFitsUnderALintel()
+    {
+        var terrain = new Barrier();
+        var from = new JumpPoint(-20, 6, 12);
+        var frame = new FlightFrame(new JumpPoint(-7, 6, 12), 4, 60, 0, 0, true, false);
+        Assert.True(CreatureFlight.TryRoute(terrain, from, frame, FlightKeys.None, out var next, out bool brake));
+        Assert.False(brake);
+        Assert.True(next.Y > from.Y);
+        var low = new JumpPoint(-22, 0, 7);
+        var end = new JumpPoint(22, 0, 7);
+        Assert.True(CreatureFlight.Sweep(terrain, low, end, true, true, out _));
+        Assert.False(CreatureFlight.Clear(terrain, low, end));
+    }
+
+    [Fact]
+    public void MalasCaveFloorCarriesFlightUnderMountainButNotThroughCeiling()
+    {
+        var terrain = new Barrier { Mountain = true, Obstacle = new SphereStatic
+            { Graphic = 0x53C, Z = -95, Surface = true } };
+        var from = new JumpPoint(-22, 0, -80);
+        var to = new JumpPoint(0, 0, -80);
+        Assert.Equal(-95, CreatureFlight.Floor(terrain, to, -80));
+        Assert.Equal(-95, CreatureFlight.Floor(terrain, to, -62));
+        Assert.True(CreatureFlight.Sweep(terrain, from, to, true, true, out _));
+        Assert.False(CreatureFlight.Clear(terrain, to, new JumpPoint(0, 0, -40)));
+        terrain.Obstacle.Surface = false;
+        Assert.False(CreatureFlight.Sweep(terrain, from, to, true, true, out _));
+    }
+
+    [Fact]
+    public void FallPreservesClimbAndDriftUntilGravityBringsItDown()
+    {
+        var map = new Barrier { Width = 0 };
+        var velocity = new BodyState { VX = SpherePhysics.One / 2, VY = -SpherePhysics.One / 4, VZ = SpherePhysics.ZToQ(2) };
+        var fall = new CharacterFall(new JumpPoint(220, 1220, 300), 60, velocity);
+        for (int i = 1; i <= 10; i++)
+        {
+            Assert.True(fall.Advance(map));
+            Assert.Equal(220 + 22 * i, fall.Point.X);
+            Assert.Equal(1220 - 11 * i, fall.Point.Y);
+            double z = 300 + i * 4 - .5 * 9.8 * (70.0 / 9) * i * i / 100;
+            Assert.InRange(System.Math.Abs(fall.Point.Z - z), 0, .51);
+            Assert.True(FlightWire.TryDecode(FlightWire.Encode(1, fall.Frame)[5..], out _, out var frame));
+            Assert.True(frame.Falling);
+            Assert.Equal(FlightWire.MobileZLimit, frame.WorldPoint.Z);
+        }
+        for (int i = 0; i < 45 && !fall.Landed; i++) Assert.True(fall.Advance(map));
+        Assert.True(fall.Landed);
+        Assert.Equal(0, fall.Point.Z);
+        Assert.True(fall.Drop > 300);
+        var contact = FlightFrame.Impact(fall.Point, 4);
+        Assert.True(FlightWire.TryDecode(FlightWire.Encode(1, contact)[5..], out _, out var decoded));
+        Assert.True(decoded.Crash);
+        Assert.False(decoded.ForcedLanding);
+        Assert.False(decoded.Active);
+    }
+
+    [Fact]
+    public void MidairCatchSkipsLaunchAndArrestsOnlyTheFall()
+    {
+        var velocity = new BodyState { VX = SpherePhysics.One / 2, VZ = -SpherePhysics.ZToQ(8) };
+        var fall = new CharacterFall(new JumpPoint(220, 1220, 300), 60, velocity);
+        var motion = CreatureFlight.Catch(fall, false);
+        Assert.Equal(fall.Point, motion.Frame.Point);
+        Assert.False(motion.Frame.Flapping);
+        Assert.False(motion.Frame.Ballistic);
+        Assert.Equal(velocity.VX, motion.Drop().VX);
+        Assert.Equal(0, motion.Drop().VZ);
+        var next = motion.Advance(FlightKeys.None);
+        Assert.True(next.Point.X > fall.Point.X);
+        Assert.Equal(fall.Point.Z, next.Point.Z);
+    }
+
+    [Theory]
+    [InlineData(false, 123)]
+    [InlineData(true, 245)]
+    public void MidairCatchRespectsTheNewWingsSpeedCap(bool hermes, byte speed)
+    {
+        var fall = new CharacterFall(new JumpPoint(220, 1220, 300), 63, new BodyState { VX = 2 * SpherePhysics.One });
+        var motion = CreatureFlight.Catch(fall, hermes);
+        Assert.Equal(63, motion.Frame.HeadingStep);
+        Assert.Equal(speed, motion.Frame.Speed);
+    }
+
+    [Fact]
+    public void WallStopsDriftWithoutStoppingGravity()
+    {
+        var map = new Barrier { Continuous = true, Obstacle = new SphereStatic { Z = 0, Height = 80, Impassable = true } };
+        var fall = new CharacterFall(new JumpPoint(-44, 0, 37), 60, new BodyState { VX = SpherePhysics.One });
+        for (int i = 0; i < 20 && !fall.Landed; i++) Assert.True(fall.Advance(map));
+        Assert.True(fall.Landed);
+        Assert.True(fall.Point.TileX < 0);
+        Assert.Equal(0, fall.Point.Z);
+    }
+
+    [Theory]
+    [InlineData(-88, 0, 400)]
+    [InlineData(0, 22, 400)]
+    [InlineData(0, 22, 200)]
+    [InlineData(100, 0, 400)]
+    public void IcarianJumpReachesWorldAltitudeAndKeepsGait(int ground, int dx, int beat)
+    {
+        var terrain = new Barrier { Width = 0, Ground = ground };
+        var start = new JumpPoint(220, 220, ground);
+        var flight = CharacterFall.IcarianLaunch(start, 4, dx, 0, beat);
+        int peak = ground;
+        bool descending = false;
+        for (int i = 0; i < 90 && !flight.Landed; ++i)
+        {
+            Assert.True(FlightWire.TryDecode(FlightWire.Encode(5, flight.Frame)[5..], out _, out var frame));
+            Assert.True(frame.Ballistic);
+            Assert.Equal(flight.Frame, frame);
+            if (frame.Falling) descending = true;
+            Assert.Equal(!descending, frame.Ascending);
+            Assert.InRange(System.Math.Abs(frame.Point.X - start.X - dx * i * 100.0 / beat), 0, .51);
+            peak = System.Math.Max(peak, frame.Point.Z);
+            Assert.True(flight.Advance(terrain));
+        }
+        Assert.True(descending);
+        Assert.True(flight.Landed);
+        Assert.Equal(400, peak);
+        Assert.Equal(ground, flight.Point.Z);
+    }
+
+    [Fact]
+    public void IcarianFlightHitsACeilingAndFalls()
+    {
+        var terrain = new Barrier();
+        var flight = CharacterFall.IcarianLaunch(new JumpPoint(0, 0, 0), 0, 0, 0, 400);
+        Assert.True(flight.Advance(terrain));
+        Assert.True(flight.Frame.Falling);
+        Assert.InRange(flight.Point.Z, 0, 4);
+        for (int i = 0; i < 8 && !flight.Landed; i++) Assert.True(flight.Advance(terrain));
+        Assert.True(flight.Landed);
+        Assert.Equal(0, flight.Point.Z);
+    }
+
     private class Barrier : IJumpTerrain
     {
+        public bool Continuous, Mountain;
+        public int Ground;
+        public int Width = 1;
         public SphereStatic Obstacle = new SphereStatic { Graphic = 0xABCD, Z = 20, Height = 5, Impassable = true };
         public bool GetLand(int x, int y, out int z, out bool impassable)
         {
-            z = 0;
-            impassable = false;
+            z = Mountain ? (x == 0 ? -49 : -90) : Ground;
+            impassable = Mountain && x == 0;
             return true;
         }
 
-        public bool TryGetJumpLandZ(int x, int y, out int z) { z = 0; return true; }
+        public bool TryGetJumpLandZ(int x, int y, out int z) { z = Mountain ? -90 : Ground; return !Mountain || x != 0; }
         public int GetStatics(int x, int y, SphereStatic[] buffer) => GetProjectileStatics(x, y, buffer);
 
         public int GetProjectileStatics(int x, int y, SphereStatic[] buffer)
         {
-            if (x != 0 || y != 0) return 0;
+            if (x < 0 || x >= Width || !Continuous && y != 0) return 0;
             buffer[0] = Obstacle;
             return 1;
         }
